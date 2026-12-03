@@ -1,8 +1,8 @@
 {
-  "version": "1.3.1",
-  "buildDate": "2026-11-23",
-  "buildTime": "03:31:06 UTC",
+  "version": "1.3.2",
+  "buildDate": "2026-12-03",
+  "buildTime": "07:48:54 UTC",
   "branch": "main",
-  "commit": "dfdf582555733b2b254198de88d5ae0fa5beefd4",
+  "commit": "96b56f23c7d81b6c745e7180b4f736b26d9cc404",
   "deployedBy": "happykcz"
 }
