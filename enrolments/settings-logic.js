@@ -198,6 +198,10 @@ export function formToPayload(form) {
     errors.push(`Hold length must be a whole number of minutes, ${HOLD_MINUTES_MIN} or more (Stripe Checkout cannot expire sooner).`);
   }
 
+  if (String(form.waiver_url ?? '').trim() === '') {
+    errors.push('Add the waiver link — families new to Urban Jungle are sent it to sign the waiver.');
+  }
+
   const classes = form.classes.map((c) => {
     const price = dollarsToCents(c.term_price);
     if (price === null) errors.push(`${c.class_name}: enter the term price in dollars.`);

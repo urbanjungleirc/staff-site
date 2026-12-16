@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=1';
+    import * as logic from './settings-logic.js?v=2';
     import * as calendar from '../school-booking/calendar.js?v=8';
     window.enrolmentSettingsLogic = logic;
     window.enrolmentCalendar = calendar;
@@ -499,7 +499,7 @@
               <p class="text-xs text-neutral-500 mt-1">30 or more — Stripe Checkout cannot expire sooner.</p>
             </div>
             <div>
-              <span class="field-label">Waiver link</span>
+              <span class="field-label">Waiver link (required)</span>
               <input type="text" inputmode="url" class="text-field" placeholder="https://…" x-model="form.waiver_url">
               <p class="text-xs text-neutral-500 mt-1">Sent in the confirmation to families new to Urban Jungle.</p>
             </div>
