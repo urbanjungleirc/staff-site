@@ -37,6 +37,15 @@
       "category": "Classes"
     },
     {
+      "type": "tool",
+      "id": "enrolment-students",
+      "name": "Current students",
+      "description": "The priority list for online enrolment: import it from Clubworx class bookings, add or fix students by hand.",
+      "shortName": "CUR",
+      "path": "enrolments/students.html",
+      "category": "Classes"
+    },
+    {
       "type": "group",
       "id": "group-bookings",
       "name": "Group Bookings",
