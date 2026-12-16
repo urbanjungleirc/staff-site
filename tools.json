@@ -28,6 +28,15 @@
       "category": "Classes"
     },
     {
+      "type": "tool",
+      "id": "enrolment-settings",
+      "name": "Enrolment term setup",
+      "description": "Set up an online enrolment term: dates, classes, prices and membership plans.",
+      "shortName": "ENR",
+      "path": "enrolments/settings.html",
+      "category": "Classes"
+    },
+    {
       "type": "group",
       "id": "group-bookings",
       "name": "Group Bookings",
