@@ -12,6 +12,9 @@ import {
   canResendConfirmation,
   csvFilename,
   retryResultText,
+  canMarkDone,
+  doneConfirmText,
+  doneResultText,
   reviewReasonText,
   canRefund,
   refundAmountCents,
@@ -179,6 +182,21 @@ describe('canRetry / canResendConfirmation', () => {
   test('resend only for a paid order', () => {
     expect(canResendConfirmation({ status: 'paid' })).toBe(true);
     for (const s of ['held', 'expired', 'released', 'refunded']) expect(canResendConfirmation({ status: s })).toBe(false);
+  });
+});
+
+describe('mark done (fixed by hand) — vouchers B5', () => {
+  test('only a needs_follow_up enrolment can be marked done', () => {
+    expect(canMarkDone({ status: 'needs_follow_up' })).toBe(true);
+    for (const s of ['held', 'paid', 'fulfilled', 'refunded', 'released']) expect(canMarkDone({ status: s })).toBe(false);
+  });
+  test('the confirm says no Clubworx call is made and Retry is the other way', () => {
+    const text = doneConfirmText({ child_name: 'Ava Smith', class_name: 'Wombats' });
+    expect(text).toBe('Mark Ava Smith (Wombats) as done?\n\nOnly if you have fixed it by hand in Clubworx — nothing more will be booked. '
+      + 'If you changed nothing, use Retry instead.');
+  });
+  test('result', () => {
+    expect(doneResultText({ child_name: 'Ava Smith' })).toBe('Ava Smith is marked done (fixed by hand).');
   });
 });
 

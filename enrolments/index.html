@@ -7,6 +7,8 @@
   class; filter by status; export the current view as CSV. Actions:
     - Retry an enrolment that needs follow-up (the Worker re-runs only the
       failed background steps; it becomes Booked when they work).
+    - Mark done (fixed by hand): staff fixed a follow-up in Clubworx
+      themselves — closes it with no Clubworx call (vouchers review B5).
     - Resend a family's confirmation email (needed when it failed to send).
     - Mark a waiver received, or a new Clubworx contact reviewed (vouchers#150).
     - Refund a paid order through Stripe (vouchers#151). Admin-only: the
@@ -43,7 +45,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so the global exists before any expression evaluates. -->
   <script type="module">
-    import * as logic from './dashboard-logic.js?v=2';
+    import * as logic from './dashboard-logic.js?v=3';
     window.enrolmentDashboardLogic = logic;
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -382,6 +384,7 @@
                           <td class="text-right">
                             <div class="flex flex-wrap gap-1.5 justify-end">
                               <button type="button" class="btn btn-primary btn-small" x-show="canRetry(e)" :disabled="actionBusy" @click="retry(e)">Retry</button>
+                              <button type="button" class="btn btn-quiet btn-small" x-show="canMarkDone(e)" :disabled="actionBusy" @click="markDone(e)">Mark done (fixed by hand)</button>
                               <button type="button" class="btn btn-quiet btn-small" x-show="e.needs_review" :disabled="actionBusy" @click="markReviewed(e)">Mark reviewed</button>
                               <button type="button" class="btn btn-quiet btn-small" x-show="e.waiver_outstanding" :disabled="actionBusy" @click="waiverReceived(e)">Waiver received</button>
                             </div>
@@ -406,6 +409,7 @@
 
     const REQUIRED_LOGIC = ['listPath', 'money', 'sessionsText', 'perthDateTime', 'enrolmentBadge', 'orderBadge',
       'attentionNotes', 'canRetry', 'canResendConfirmation', 'csvFilename', 'retryResultText', 'reviewReasonText',
+      'canMarkDone', 'doneConfirmText', 'doneResultText',
       'canRefund', 'refundAmountCents', 'refundCheck', 'refundResultText', 'clubworxWithdrawLines'];
 
     function enrolmentDashboard() {
@@ -541,6 +545,15 @@
           }, `Not retried`);
         },
 
+        async markDone(e) {
+          const logic = window.enrolmentDashboardLogic;
+          if (!window.confirm(logic.doneConfirmText(e))) return;
+          await this.act(async () => {
+            await this.api(`${BASE}/enrolments/${encodeURIComponent(e.id)}/done`, { method: 'POST', body: {} });
+            return ['ok', logic.doneResultText(e)];
+          }, 'Not marked done');
+        },
+
         async resendConfirmation(o) {
           if (!window.confirm(`Email the enrolment confirmation to ${o.email}?`)) return;
           await this.act(async () => {
@@ -612,6 +625,7 @@
         enrolmentBadge(e) { return window.enrolmentDashboardLogic.enrolmentBadge(e.status); },
         notes(o) { return window.enrolmentDashboardLogic.attentionNotes(o); },
         canRetry(e) { return window.enrolmentDashboardLogic.canRetry(e); },
+        canMarkDone(e) { return window.enrolmentDashboardLogic.canMarkDone(e); },
         canResend(o) { return window.enrolmentDashboardLogic.canResendConfirmation(o); },
         canRefundOrder(o) { return window.enrolmentDashboardLogic.canRefund(o, this.me); },
         refundAmount(o) { return window.enrolmentDashboardLogic.refundAmountCents(o); },
