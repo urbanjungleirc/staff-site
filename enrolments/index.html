@@ -9,8 +9,11 @@
       failed background steps; it becomes Booked when they work).
     - Resend a family's confirmation email (needed when it failed to send).
     - Mark a waiver received, or a new Clubworx contact reviewed (vouchers#150).
-  Refunds (vouchers#151) will add an admin-only button per order, shown only
-  when GET /v1/staff/me says can_refund (see vouchers/index.html canDelete).
+    - Refund a paid order through Stripe (vouchers#151). Admin-only: the
+      button shows only when GET /v1/staff/me says can_refund (the Worker
+      re-checks REFUND_ALLOWED_EMAILS on every refund). The admin types the
+      amount and a reason to confirm; afterwards an amber panel lists the
+      children to withdraw in Clubworx by hand (the Worker never touches it).
 
   Everything comes from the uj-payments Worker (/v1/staff/enrolments/…)
   through the portal's payments proxy. Labels and notes live in
@@ -40,7 +43,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so the global exists before any expression evaluates. -->
   <script type="module">
-    import * as logic from './dashboard-logic.js?v=1';
+    import * as logic from './dashboard-logic.js?v=2';
     window.enrolmentDashboardLogic = logic;
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -249,6 +252,22 @@
           <p x-show="message" class="text-sm px-3 py-2 rounded-lg"
             :class="{ 'bg-rose-50 text-rose-800': tone === 'error', 'bg-emerald-50 text-emerald-800': tone === 'ok', 'bg-sky-50 text-sky-800': tone === 'info' }"
             x-text="message"></p>
+
+          <!-- After a refund: Clubworx is never touched by the Worker, so the admin withdraws by hand. -->
+          <div x-show="withdrawReminder" class="text-sm px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 space-y-2">
+            <p class="font-semibold">Still to do in Clubworx — the refund did not change it.</p>
+            <ol class="list-decimal pl-5 space-y-1">
+              <li>Open each child below in Clubworx.</li>
+              <li>Cancel their remaining bookings for the term and end the term membership.</li>
+            </ol>
+            <ul class="list-disc pl-5">
+              <template x-for="(line, i) in (withdrawReminder ? withdrawReminder.lines : [])" :key="'withdraw-' + i">
+                <li x-text="line"></li>
+              </template>
+            </ul>
+            <p class="text-xs" x-text="withdrawReminder ? 'Family: ' + withdrawReminder.email : ''"></p>
+            <button type="button" class="btn btn-quiet btn-small" @click="withdrawReminder = null">Done in Clubworx</button>
+          </div>
         </section>
 
         <!-- ── Families ───────────────────────────────────────────── -->
@@ -286,6 +305,36 @@
                       <span x-text="o.confirmation_failed ? 'Send confirmation' : 'Resend confirmation'"></span>
                     </button>
                     <!-- Refund (vouchers#151): admin-only, shown when GET /v1/staff/me says can_refund. -->
+                    <button type="button" class="btn btn-small border border-rose-300 bg-white text-rose-700 hover:bg-rose-50"
+                      x-show="canRefundOrder(o) && refunding !== o.id" :disabled="actionBusy" @click="startRefund(o)">
+                      Refund
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Refund confirmation: the exact amount typed plus a reason (audit log). -->
+                <div x-show="refunding === o.id" class="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 space-y-3">
+                  <p class="text-sm text-rose-900">
+                    Refund <strong x-text="money(refundAmount(o))"></strong> to <strong x-text="o.email"></strong> through Stripe.
+                    This cannot be undone. Clubworx is not changed — you withdraw the children there yourself afterwards.
+                  </p>
+                  <div class="grid sm:grid-cols-3 gap-3">
+                    <label class="sm:col-span-2 block">
+                      <span class="field-label">Reason (goes in the audit log)</span>
+                      <input type="text" class="text-field" x-model="refundReason" placeholder="e.g. family moving interstate">
+                    </label>
+                    <label class="block">
+                      <span class="field-label">Type the amount to confirm</span>
+                      <input type="text" inputmode="decimal" class="text-field" x-model="refundTyped" placeholder="0.00">
+                    </label>
+                  </div>
+                  <p class="text-xs text-rose-800" x-show="refundTyped !== '' && !refundOk(o)" x-text="refundProblem(o)"></p>
+                  <div class="flex gap-2 justify-end">
+                    <button type="button" class="btn btn-quiet btn-small" :disabled="actionBusy" @click="cancelRefund()">Cancel</button>
+                    <button type="button" class="btn btn-small bg-rose-700 text-white hover:bg-rose-800"
+                      :disabled="actionBusy || !refundOk(o)" @click="refund(o)">
+                      <span x-text="actionBusy ? 'Refunding…' : 'Refund ' + money(refundAmount(o))"></span>
+                    </button>
                   </div>
                 </div>
 
@@ -356,7 +405,8 @@
     const BASE = '/v1/staff/enrolments';
 
     const REQUIRED_LOGIC = ['listPath', 'money', 'sessionsText', 'perthDateTime', 'enrolmentBadge', 'orderBadge',
-      'attentionNotes', 'canRetry', 'canResendConfirmation', 'csvFilename', 'retryResultText', 'reviewReasonText'];
+      'attentionNotes', 'canRetry', 'canResendConfirmation', 'csvFilename', 'retryResultText', 'reviewReasonText',
+      'canRefund', 'refundAmountCents', 'refundCheck', 'refundResultText', 'clubworxWithdrawLines'];
 
     function enrolmentDashboard() {
       return {
@@ -377,6 +427,13 @@
         message: '',
         tone: 'info',
         loadSeq: 0,
+
+        // Refunds (vouchers#151). `me` stays null when /v1/staff/me fails, which hides the button.
+        me: null,
+        refunding: null,
+        refundTyped: '',
+        refundReason: '',
+        withdrawReminder: null,
 
         async init() {
           const logic = window.enrolmentDashboardLogic;
@@ -399,6 +456,13 @@
             }
           } else {
             localStorage.removeItem('uj_staff_secret');
+          }
+
+          // Who am I: only decides whether the Refund button shows.
+          try {
+            this.me = await this.api('/v1/staff/me');
+          } catch {
+            this.me = null;
           }
 
           try {
@@ -502,6 +566,30 @@
           }, 'Not saved');
         },
 
+        startRefund(o) {
+          this.refunding = o.id;
+          this.refundTyped = '';
+          this.refundReason = '';
+        },
+
+        cancelRefund() {
+          this.refunding = null;
+        },
+
+        async refund(o) {
+          const logic = window.enrolmentDashboardLogic;
+          if (!this.refundOk(o)) return;
+          const reason = this.refundReason.trim();
+          await this.act(async () => {
+            const res = await this.api(`${BASE}/orders/${encodeURIComponent(o.id)}/refund`, { method: 'POST', body: { reason } });
+            this.refunding = null;
+            const lines = logic.clubworxWithdrawLines(res);
+            if (lines.length) this.withdrawReminder = { email: o.email, lines };
+            const { tone, text } = logic.refundResultText(o, res);
+            return [tone, text];
+          }, 'Not refunded');
+        },
+
         async act(run, refusedPrefix) {
           this.actionBusy = true;
           try {
@@ -525,17 +613,22 @@
         notes(o) { return window.enrolmentDashboardLogic.attentionNotes(o); },
         canRetry(e) { return window.enrolmentDashboardLogic.canRetry(e); },
         canResend(o) { return window.enrolmentDashboardLogic.canResendConfirmation(o); },
+        canRefundOrder(o) { return window.enrolmentDashboardLogic.canRefund(o, this.me); },
+        refundAmount(o) { return window.enrolmentDashboardLogic.refundAmountCents(o); },
+        refundOk(o) { return window.enrolmentDashboardLogic.refundCheck({ typed: this.refundTyped, reason: this.refundReason }, o).ok; },
+        refundProblem(o) { return window.enrolmentDashboardLogic.refundCheck({ typed: this.refundTyped, reason: this.refundReason }, o).problem; },
 
         say(tone, message) {
           this.tone = tone;
           this.message = message;
         },
 
-        // 401 = Access session lapsed (a reload helps); anything else is a refusal.
+        // 401 = Access session lapsed (a reload helps); 403 = this account is not
+        // allowed (a reload never helps); anything else is a refusal.
         why(e) {
-          return e.status === 401
-            ? 'your staff sign-in has lapsed. Reload the page to sign in again.'
-            : e.message;
+          if (e.status === 401) return 'your staff sign-in has lapsed. Reload the page to sign in again.';
+          if (e.status === 403) return `${e.message}. Reloading will not help — ask Jiri if you need access.`;
+          return e.message;
         },
 
         // ── Worker ────────────────────────────────────────────────────

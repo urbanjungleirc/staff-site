@@ -13,6 +13,11 @@ import {
   csvFilename,
   retryResultText,
   reviewReasonText,
+  canRefund,
+  refundAmountCents,
+  refundCheck,
+  refundResultText,
+  clubworxWithdrawLines,
 } from '../dashboard-logic.js';
 
 // The enrolments dashboard (enrolments/index.html) shows the Worker's view of a
@@ -205,5 +210,88 @@ describe('reviewReasonText', () => {
     [null, 'it was made by the online enrolment'],
   ])('%s', (reason, text) => {
     expect(reviewReasonText(reason)).toBe(text);
+  });
+});
+
+// Refunds (vouchers#151). The Worker answers GET /v1/staff/me with can_refund
+// and POST orders/:id/refund with { refunded, already_refunded, refund,
+// order, clubworx_withdraw } (payments-worker/test/enrolment-refund.test.js).
+
+describe('canRefund', () => {
+  const paid = { status: 'paid', stripe_payment_intent: 'pi_1' };
+  test('an admin sees it on a paid order with a Stripe payment', () => {
+    expect(canRefund(paid, { can_refund: true })).toBe(true);
+  });
+  test('hidden until /me says yes, and when /me failed', () => {
+    expect(canRefund(paid, { can_refund: false })).toBe(false);
+    expect(canRefund(paid, null)).toBe(false);
+    expect(canRefund(paid, { can_refund: 'true' })).toBe(false);
+  });
+  test.each(['held', 'expired', 'released', 'refunded'])('hidden on a %s order', (status) => {
+    expect(canRefund({ ...paid, status }, { can_refund: true })).toBe(false);
+  });
+  test('hidden without a Stripe payment on record', () => {
+    expect(canRefund({ status: 'paid', stripe_payment_intent: null }, { can_refund: true })).toBe(false);
+  });
+});
+
+describe('refundAmountCents', () => {
+  test('what is left of the order', () => {
+    expect(refundAmountCents({ total_cents: 52000, refunded_cents: 0 })).toBe(52000);
+    expect(refundAmountCents({ total_cents: 52000, refunded_cents: 2000 })).toBe(50000);
+    expect(refundAmountCents({ total_cents: 52000 })).toBe(52000);
+  });
+});
+
+describe('refundCheck', () => {
+  const order = { total_cents: 52000, refunded_cents: 0 };
+  test.each(['520.00', '520', '$520.00', ' $520 '])('typing the amount "%s" with a reason passes', (typed) => {
+    expect(refundCheck({ typed, reason: 'Moving interstate' }, order)).toEqual({ ok: true, problem: '' });
+  });
+  test('a different amount is refused', () => {
+    expect(refundCheck({ typed: '52.00', reason: 'x' }, order))
+      .toEqual({ ok: false, problem: 'Type the refund amount, 520.00, to confirm.' });
+  });
+  test('nothing typed yet is refused', () => {
+    expect(refundCheck({ typed: '', reason: 'x' }, order).ok).toBe(false);
+  });
+  test('a reason is required', () => {
+    expect(refundCheck({ typed: '520.00', reason: '   ' }, order))
+      .toEqual({ ok: false, problem: 'Say why you are refunding (it goes in the audit log).' });
+  });
+});
+
+describe('refundResultText', () => {
+  test('a new refund', () => {
+    expect(refundResultText({ email: 'parent@example.com' }, {
+      already_refunded: false, refund: { amount_cents: 52000, status: 'succeeded' },
+    })).toEqual({ tone: 'ok', text: 'Refunded $520.00 to parent@example.com through Stripe.' });
+  });
+  test('a pending card refund says it settles later', () => {
+    expect(refundResultText({ email: 'parent@example.com' }, {
+      already_refunded: false, refund: { amount_cents: 52000, status: 'pending' },
+    })).toEqual({
+      tone: 'ok',
+      text: 'Refunded $520.00 to parent@example.com through Stripe (pending — the bank settles it in a few days).',
+    });
+  });
+  test('already refunded: nothing more went to Stripe', () => {
+    expect(refundResultText({ email: 'parent@example.com' }, { already_refunded: true, refund: null }))
+      .toEqual({ tone: 'info', text: 'This order was already refunded. Nothing more was sent to Stripe.' });
+  });
+});
+
+describe('clubworxWithdrawLines', () => {
+  test('one line per child and class', () => {
+    expect(clubworxWithdrawLines({
+      clubworx_withdraw: [
+        { child_name: 'Ava Smith', class_name: 'Youth Squad', contact_key: 'ck_ava' },
+        { child_name: 'Ben Smith', class_name: 'Kids Club', contact_key: null },
+      ],
+    })).toEqual(['Ava Smith — Youth Squad', 'Ben Smith — Kids Club']);
+  });
+  test('none when nothing was refunded this time', () => {
+    expect(clubworxWithdrawLines({ clubworx_withdraw: [] })).toEqual([]);
+    expect(clubworxWithdrawLines(null)).toEqual([]);
   });
 });

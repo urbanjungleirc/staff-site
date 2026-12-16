@@ -142,3 +142,41 @@ const REVIEW_REASONS = {
 };
 
 export const reviewReasonText = (reason) => REVIEW_REASONS[reason] ?? 'it was made by the online enrolment';
+
+// ── Refunds (vouchers#151) ───────────────────────────────────────────────
+// A display gate only: the Worker re-checks REFUND_ALLOWED_EMAILS on every
+// refund. `me` is GET /v1/staff/me (null when that call failed → hidden).
+
+export const canRefund = (order, me) => me?.can_refund === true
+  && order?.status === 'paid' && Boolean(order?.stripe_payment_intent);
+
+/** What a refund hands back: the rest of the order (Stripe refunds the remaining charge). */
+export const refundAmountCents = (order) => Math.max(0, Number(order?.total_cents || 0) - Number(order?.refunded_cents || 0));
+
+const amountText = (cents) => (cents / 100).toFixed(2);
+
+/** The typed confirmation: the exact amount plus a reason for the audit log. */
+export function refundCheck({ typed, reason }, order) {
+  const want = amountText(refundAmountCents(order));
+  const cleaned = String(typed ?? '').trim().replace(/^\$/, '');
+  const asNumber = cleaned === '' ? NaN : Number(cleaned);
+  if (!Number.isFinite(asNumber) || asNumber.toFixed(2) !== want) {
+    return { ok: false, problem: `Type the refund amount, ${want}, to confirm.` };
+  }
+  if (!String(reason ?? '').trim()) {
+    return { ok: false, problem: 'Say why you are refunding (it goes in the audit log).' };
+  }
+  return { ok: true, problem: '' };
+}
+
+export function refundResultText(order, result) {
+  if (result?.already_refunded) {
+    return { tone: 'info', text: 'This order was already refunded. Nothing more was sent to Stripe.' };
+  }
+  const pending = result?.refund?.status === 'pending' ? ' (pending — the bank settles it in a few days)' : '';
+  return { tone: 'ok', text: `Refunded ${money(result?.refund?.amount_cents)} to ${order.email} through Stripe${pending}.` };
+}
+
+/** "Child — Class" for each line the admin must withdraw in Clubworx by hand. */
+export const clubworxWithdrawLines = (result) => (result?.clubworx_withdraw ?? [])
+  .map((w) => `${w.child_name} — ${w.class_name}`);
