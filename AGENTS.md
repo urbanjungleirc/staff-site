@@ -39,6 +39,12 @@ deposits.html           - group-booking deposits (#154): every row from
                           GET /v1/staff/deposits via the payments proxy, upcoming
                           above past. Read-only. Its rules are in deposits/logic.js
                           (unit tested); details in CLAUDE.md.
+enrolments/             - term-class enrolments, staff side (spec vouchers#143):
+                          dashboard (index.html), term setup (settings.html) and
+                          current-student list (students.html). Their rules are in
+                          dashboard-logic.js, settings-logic.js and
+                          students-logic.js (unit tested, enrolments/package.json);
+                          details in CLAUDE.md.
 hvt/                    - High-volume Training tool copy
 slideshow/              - Google Drive TV slideshow tool
 sls_tv.html             - Summer Lead Series TV display

@@ -383,6 +383,32 @@ deposits/logic.js       - the page's decisions, pure and unit tested: Perth
                           payment_intent, which is a Worker change. Month names are
                           spelled here, not taken from Intl — ICU's en-AU short
                           month moved from "Sep" to "Sept" between releases.
+enrolments/              - term-class enrolments, staff side (spec vouchers#143):
+                          index.html is the dashboard (every order and enrolment of
+                          a term; search, status filters, CSV; Retry, Mark done
+                          (fixed by hand), resend confirmation, waiver received,
+                          mark reviewed, admin-only refund), settings.html sets up a
+                          term (windows, hold length, waiver link, classes and
+                          prices, the two $0 Clubworx plans), students.html keeps
+                          the current-student list (import from Clubworx, manual
+                          rows). All data from the payments Worker
+                          (/v1/staff/enrolments/...) via the payments proxy. Own
+                          test runner: enrolments/package.json (vitest).
+enrolments/dashboard-logic.js - the dashboard's decisions, pure and unit tested:
+                          badges and their tone, attention notes, which actions
+                          show (Retry / Mark done only on needs_follow_up, refund
+                          only for can_refund + a paid order), the typed refund
+                          confirmation, and the result texts.
+enrolments/settings-logic.js - term form <-> Worker body, pure and unit tested: a
+                          date and HH:MM Perth time for each of the three windows
+                          (the Worker checks their order), hold length 30+
+                          (Stripe's floor), a required waiver link, dollars to
+                          cents, and the class list with its second-session
+                          exceptions.
+enrolments/students-logic.js - the current-student list's rules, pure and unit
+                          tested: import progress, time left and pause between
+                          steps, the preview headline, manual-row checks, and the
+                          source label (import / manual).
 vouchers/               - voucher management portal (auth = Cloudflare Access)
 vouchers/stats.html     - voucher analytics: revenue, liability, redemption, product mix, email delivery
 vouchers/unsubscribes.html - who is not receiving automatic voucher emails, and why
