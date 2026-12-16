@@ -46,6 +46,15 @@
       "category": "Classes"
     },
     {
+      "type": "tool",
+      "id": "enrolments",
+      "name": "Enrolments",
+      "description": "Every family's class enrolment and payment for a term: search, filter, export, and retry or resend what failed.",
+      "shortName": "ENL",
+      "path": "enrolments/index.html",
+      "category": "Classes"
+    },
+    {
       "type": "group",
       "id": "group-bookings",
       "name": "Group Bookings",
