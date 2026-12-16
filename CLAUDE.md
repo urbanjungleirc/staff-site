@@ -399,6 +399,11 @@ enrolments/dashboard-logic.js - the dashboard's decisions, pure and unit tested:
                           show (Retry / Mark done only on needs_follow_up, refund
                           only for can_refund + a paid order), the typed refund
                           confirmation, and the result texts.
+enrolments/date-picker.js - the house date picker's state and actions, spread into
+                          the settings and students components (each page says
+                          where its days live); unit tested. Its look, with the
+                          .combo popover, is enrolments/controls.css — shared by
+                          all three enrolment pages.
 enrolments/settings-logic.js - term form <-> Worker body, pure and unit tested: a
                           date and HH:MM Perth time for each of the three windows
                           (the Worker checks their order), hold length 30+
