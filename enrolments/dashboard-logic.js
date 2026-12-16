@@ -122,6 +122,17 @@ export function attentionNotes(order) {
 export const canRetry = (enrolment) => enrolment?.status === 'needs_follow_up';
 export const canResendConfirmation = (order) => order?.status === 'paid';
 
+// Staff fixed a follow-up by hand in Clubworx (perhaps another session): close
+// it without any Clubworx call. Retry would book the original dates again.
+export const canMarkDone = (enrolment) => enrolment?.status === 'needs_follow_up';
+
+export const doneConfirmText = (enrolment) =>
+  `Mark ${enrolment.child_name} (${enrolment.class_name}) as done?\n\n`
+  + 'Only if you have fixed it by hand in Clubworx — nothing more will be booked. '
+  + 'If you changed nothing, use Retry instead.';
+
+export const doneResultText = (enrolment) => `${enrolment.child_name} is marked done (fixed by hand).`;
+
 /** The download name the Worker chose. */
 export function csvFilename(disposition) {
   const m = /filename="([^"]+)"/.exec(String(disposition ?? ''));
@@ -134,7 +145,7 @@ export function retryResultText(enrolment, result) {
     : `${enrolment.child_name} will be retried — ${sentence(result?.message)}.`;
 }
 
-// #150's reasons (migration 043) for making a new contact rather than reusing one.
+// #150's reasons (migration 042) for making a new contact rather than reusing one.
 const REVIEW_REASONS = {
   no_match: 'no Clubworx contact had this name',
   several_matches: 'several Clubworx contacts have this name',

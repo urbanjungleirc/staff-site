@@ -897,3 +897,55 @@ told, once.
 The reason is `last_error`, which is **one column shared** by fulfilment and
 both emails, so the staff cell can show the customer email's failure. The row
 has nothing finer.
+
+## Class enrolments
+
+Terms used by the term-class enrolment product (spec vouchers#143): the parent
+page at `book.urbanjungleirc.com/classes`, the payments Worker behind it, and the
+staff pages under `enrolments/` in staff-site.
+
+### Hold
+
+The places a family has reserved but not yet paid for. For each chosen weekly
+session only the **first remaining date** is booked in Clubworx at hold time —
+that booking is the reservation — and one Stripe Checkout opens for the family.
+It lasts the term's hold length (30 minutes minimum, Stripe's floor). Unpaid, it
+is **released**: its first-date bookings are deleted and the order expires.
+One open hold per family per term; a second attempt is sent back to the first
+Checkout.
+
+*Avoid*: "reservation" for the order — the Clubworx booking is what reserves.
+
+### Priority window / public window
+
+The two opening times of a term. In the **priority window** only children on the
+current-student list can enrol, matched on name **and** parent email, using the
+contact key from that list. From the **public window** anyone can enrol: each
+child's Clubworx contact is found by name + email, or created. Enrolment then
+closes at the term's close time.
+
+### Current-student list
+
+Per term, the children eligible in the priority window (`enrolment_students`):
+imported from the current term's Clubworx class bookings, plus rows staff add by
+hand. A manual row is never overwritten by a re-import.
+
+### Needs follow-up
+
+A paid enrolment whose background work (membership, remaining dates) could not
+finish. Frontdesk gets one email with numbered steps. Staff either **Retry** (the
+Worker tries the original dates again — only if nothing was changed by hand) or
+**Mark done (fixed by hand)** (closes it; no Clubworx call).
+
+### Needs review
+
+A public-window enrolment whose Clubworx contact the tool **created** (no single
+contact had the child's name and the parent's email). Staff check it for a
+duplicate and mark it reviewed. The reason is kept: no match, several matches,
+or a match under another email.
+
+### Waiver outstanding
+
+A child new to Urban Jungle (a created contact) owes a signed waiver. The
+confirmation email carries the term's waiver link; staff tick **Waiver received**
+when it is in.

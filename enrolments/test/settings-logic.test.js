@@ -145,6 +145,14 @@ describe('form ↔ term', () => {
     ]);
   });
 
+  test('a waiver link is required: new families are sent it (vouchers review B9)', () => {
+    const form = termToForm(SAVED);
+    form.waiver_url = '   ';
+    const { errors, payload } = formToPayload(form);
+    expect(payload).toBeNull();
+    expect(errors).toEqual(['Add the waiver link — families new to Urban Jungle are sent it to sign the waiver.']);
+  });
+
   test('a two-session class sends no second-session price or exceptions', () => {
     const form = termToForm(SAVED);
     form.classes[1].second_session_price = '99';
