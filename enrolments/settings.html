@@ -473,6 +473,8 @@
                     </div>
                   </div>
                   <p class="text-xs text-neutral-500 mt-1">Two weeks before the first day of term. A membership starts on this date, or today if this date has passed.</p>
+                  <!-- Late start (vouchers#168): a warning only, saving is still allowed. -->
+                  <p class="text-xs mt-1 text-amber-800" role="status" x-show="lateStart()" x-text="lateStart()"></p>
                 </div>
               </template>
             </div>
@@ -532,6 +534,8 @@
           </div>
           <div x-show="saveError" class="mb-4 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200" x-text="saveError"></div>
           <div x-show="saved" class="mb-4 rounded-xl px-4 py-3 text-sm bg-emerald-50 text-emerald-800 border border-emerald-200" x-text="saved"></div>
+          <div x-show="lateStart()" class="mb-4 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-900 border border-amber-200"
+            x-text="`Check “Plans start on”: ${lateStart()} You can still save.`"></div>
           <div class="flex items-center gap-3">
             <button type="button" class="btn btn-primary" :disabled="saving" @click="save()"
               x-text="saving ? 'Saving…' : (form.id ? 'Save changes' : 'Create term')"></button>
@@ -551,7 +555,7 @@
       'exceptionCandidates', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST',
       'groupSessionsByWeekday', 'locationChips', 'emptyFilterMessage', 'chosenInTimetableOrder', 'slotLabel',
       'ALL_LOCATIONS', 'classesReadLabel', 'classesForLayout', 'partnerFromRow', 'partnerKey',
-      'partnerLabel', 'partnerProblem'];
+      'partnerLabel', 'partnerProblem', 'lateStartWarning'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
     // Which date field lives where, and how it reads/writes the form.
@@ -782,6 +786,12 @@
 
         slotText(session) {
           return window.enrolmentSettingsLogic.slotLabel(session);
+        },
+
+        // "Plans start on" later than the first class (vouchers#168): the earliest
+        // saved session of the chosen classes, else the first day of term.
+        lateStart() {
+          return window.enrolmentSettingsLogic.lateStartWarning(this.form, this.savedTerm?.saved_classes);
         },
 
         // What was read from Clubworx on this page, else the saved term's session groups.

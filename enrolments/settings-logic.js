@@ -444,3 +444,27 @@ export function classesReadLabel(savedTerm) {
   return `Classes read from Clubworx: ${perthLabel(local)}`;
 }
 
+
+// ── Late-start warning (vouchers#168) ────────────────────────────────────
+
+/**
+ * A warning, in words, when "Plans start on" is later than the term's first
+ * class, or null. The first class is the earliest saved session of the chosen
+ * classes (`savedClasses` = the saved term's `saved_classes`); before sessions
+ * are read it is the first day of term. Our own date only — the Clubworx
+ * plan's start date is not read. Never blocks saving.
+ */
+export function lateStartWarning(form, savedClasses) {
+  const plans = form?.plans_start_on;
+  if (!isRealDay(plans)) return null;
+  const chosen = new Set((form.classes ?? []).map((c) => c.class_name));
+  const firsts = (savedClasses ?? [])
+    .filter((c) => chosen.has(c.name))
+    .flatMap((c) => (c.sessions ?? []).map((s) => s.first_date))
+    .filter(isRealDay)
+    .sort();
+  const first = firsts[0] ?? (isRealDay(form.term_starts_on) ? form.term_starts_on : null);
+  if (!first || plans <= first) return null;
+  const [, m, d] = first.split('-').map(Number);
+  return `The membership starts after the first class (${weekdayOf(first).slice(0, 3)} ${d} ${MONTHS[m - 1]}) — children won’t be covered for it.`;
+}
