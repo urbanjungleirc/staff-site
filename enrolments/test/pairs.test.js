@@ -44,7 +44,7 @@ const TERM = {
   priority_opens_at: '2027-05-12T08:00', public_opens_at: '2027-05-19T08:00', enrolment_closes_at: '2027-06-09T21:00',
   hold_minutes: 30, waiver_url: 'https://urbanjungleirc.com/waiver', plan_one: null, plan_two: null,
   classes: [{
-    id: 'o1', class_name: SHARED, display_name: 'Team', term_price_cents: 53000, two_session: true, second_session_classes: [],
+    id: 'o1', class_name: SHARED, display_name: 'Team', term_price_cents: 53000, two_session: true,
     pairs: [{ id: 'p1', main: { ...MON }, partner: { ...WED } }, { id: 'p2', main: { ...TUE }, partner: { ...THU } }],
   }],
 };

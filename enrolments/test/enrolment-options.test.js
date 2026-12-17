@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  termToForm, formToPayload, toggleChosenClass, addOption, removeOption, exceptionCandidates, optionKey,
+  termToForm, formToPayload, toggleChosenClass, addOption, removeOption, optionKey,
 } from '../settings-logic.js';
 
 // Enrolment options (vouchers#169): what parents buy, each pointing at one
@@ -30,13 +30,13 @@ const SAVED = {
     {
       id: PUNKS_ID, class_name: SHARED, display_name: 'Punks', ages: '12–17 years', description: 'One day a week.',
       sort_order: 3, invitation_only: false, non_refundable_fee_cents: 5000, location_name: null,
-      term_price_cents: 39500, second_session_price_cents: 10000, two_session: false, second_session_classes: [],
+      term_price_cents: 39500, two_session: false,
       pairs: [],
     },
     {
       id: TEAM_ID, class_name: SHARED, display_name: 'Team', ages: '12–17 years', description: 'Two days a week.',
       sort_order: 4, invitation_only: true, non_refundable_fee_cents: 7550, location_name: null,
-      term_price_cents: 53000, second_session_price_cents: null, two_session: true, second_session_classes: [],
+      term_price_cents: 53000, two_session: true,
       pairs: [{
         id: 'p1',
         main: { class_name: SHARED, weekday: 'Monday', start_time: '17:00', location_name: null },
@@ -87,23 +87,6 @@ describe('enrolment options on the settings form (vouchers#169)', () => {
 
     const fewer = removeOption(more, more[0]);
     expect(fewer.map((c) => c.display_name)).toEqual(['Team', '']);
-  });
-
-  test('removing the last option on a class drops it from the other options\' exceptions; removing one of two does not', () => {
-    const chosen = [
-      ...termToForm(SAVED).classes,
-      { ...toggleChosenClass([], 'Stone Monkeys')[0], second_session_classes: [SHARED] },
-    ];
-    const oneLeft = removeOption(chosen, chosen[0]);
-    expect(oneLeft.at(-1).second_session_classes).toEqual([SHARED]);
-    const none = removeOption(oneLeft, oneLeft[0]);
-    expect(none.at(-1).second_session_classes).toEqual([]);
-  });
-
-  test('exception candidates are the other Clubworx classes chosen, each once', () => {
-    const chosen = [...termToForm(SAVED).classes, toggleChosenClass([], 'Stone Monkeys')[0]];
-    expect(exceptionCandidates(chosen, 'Stone Monkeys')).toEqual([SHARED]);
-    expect(exceptionCandidates(chosen, SHARED)).toEqual(['Stone Monkeys']);
   });
 
   test('names what to fix: a name used twice, a fee that is not dollars, an order that is not a whole number', () => {

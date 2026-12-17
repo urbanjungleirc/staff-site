@@ -135,6 +135,8 @@ export function blankForm() {
     plan_one_id: '',
     plan_two_id: '',
     plans_start_on: '',
+    // The term-wide "another day of the same class" add-on price (vouchers#172); '' = not offered.
+    another_day_price: '',
     classes: [],
   };
 }
@@ -154,12 +156,21 @@ const classToForm = (c) => ({
   class_name: c.class_name,
   location_name: c.location_name ?? null,
   term_price: centsToDollars(c.term_price_cents),
-  second_session_price: centsToDollars(c.second_session_price_cents),
   two_session: c.two_session === true,
-  second_session_classes: [...(c.second_session_classes ?? [])],
   // A two-day option's pairs (vouchers#171), each with its saved id.
   pairs: (c.pairs ?? []).map((p) => ({
     id: p.id ?? null, key: p.id ?? nextPairKey(), main: p.main ? { ...p.main } : null, partner: p.partner ? { ...p.partner } : null,
+  })),
+  // A one-day option's named add-ons (vouchers#172), each with its saved id.
+  addons: (c.addons ?? []).map((a) => ({
+    id: a.id ?? null,
+    key: a.id ?? nextAddonKey(),
+    display_name: a.display_name ?? '',
+    class_name: a.class_name ?? '',
+    weekdays: [...(a.weekdays ?? [])],
+    price: centsToDollars(a.price_cents),
+    invitation_only: a.invitation_only === true,
+    fee: centsToDollars(a.non_refundable_fee_cents ?? 5000),
   })),
 });
 
@@ -180,6 +191,7 @@ export function termToForm(term) {
     plan_one_id: term.plan_one?.id ?? '',
     plan_two_id: term.plan_two?.id ?? '',
     plans_start_on: term.plans_start_on ?? '',
+    another_day_price: centsToDollars(term.another_day_price_cents),
     classes: (term.classes ?? []).map(classToForm),
   };
 }
@@ -219,16 +231,18 @@ export function formToPayload(form) {
     errors.push('Add the waiver link — families new to Urban Jungle are sent it to sign the waiver.');
   }
 
+  // The term-wide "another day" price (vouchers#172): blank = not offered.
+  let anotherDay = null;
+  if (String(form.another_day_price ?? '').trim() !== '') {
+    anotherDay = dollarsToCents(form.another_day_price);
+    if (anotherDay === null) errors.push('The "another day" price is not an amount in dollars.');
+  }
+
   const classes = form.classes.map((c) => {
     const displayName = String(c.display_name ?? '').trim() || c.class_name;
     const label = displayName;
     const price = dollarsToCents(c.term_price);
     if (price === null) errors.push(`${label}: enter the term price in dollars.`);
-    let second = null;
-    if (!c.two_session && String(c.second_session_price ?? '').trim() !== '') {
-      second = dollarsToCents(c.second_session_price);
-      if (second === null) errors.push(`${label}: the second-session price is not an amount in dollars.`);
-    }
     const pairs = c.two_session ? (c.pairs ?? []) : [];
     if (c.two_session && pairs.length === 0) {
       errors.push(`${label}: add at least one pair of sessions — an option sold two days a week needs one.`);
@@ -244,6 +258,7 @@ export function formToPayload(form) {
     const sortOrder = orderText === '' ? 0 : (/^-?\d+$/.test(orderText) ? Number(orderText) : null);
     if (sortOrder === null) errors.push(`${label}: the sort order must be a whole number.`);
     const textOrNull = (v) => (String(v ?? '').trim() === '' ? null : String(v).trim());
+    const addons = c.two_session ? [] : addonsToPayload(label, c.addons ?? [], errors);
     return {
       ...(c.id ? { id: c.id } : {}),
       display_name: displayName,
@@ -255,10 +270,9 @@ export function formToPayload(form) {
       class_name: c.class_name,
       location_name: c.location_name ?? null,
       term_price_cents: price,
-      second_session_price_cents: second,
       two_session: c.two_session === true,
-      second_session_classes: c.two_session ? [] : [...c.second_session_classes],
       pairs: pairs.map((p) => ({ ...(p.id ? { id: p.id } : {}), main: { ...p.main }, partner: { ...p.partner } })),
+      addons,
     };
   });
 
@@ -291,24 +305,48 @@ export function formToPayload(form) {
       plan_one_id: blankToNull(form.plan_one_id),
       plan_two_id: blankToNull(form.plan_two_id),
       plans_start_on: blankToNull(form.plans_start_on),
+      another_day_price_cents: anotherDay,
       classes,
     },
   };
 }
 
+/** An option's add-ons (vouchers#172) → the Worker's shape; what is wrong goes on `errors`, in words. */
+function addonsToPayload(label, addons, errors) {
+  const seen = new Set();
+  return addons.map((a) => {
+    const name = String(a.display_name ?? '').trim();
+    if (!name) errors.push(`${label}: give each add-on a name.`);
+    else if (seen.has(name.toLowerCase())) errors.push(`${label}: "${name}" is the name of two add-ons — give each its own name.`);
+    seen.add(name.toLowerCase());
+    const at = `${label}: ${name || 'an add-on'} —`;
+    if (name && !String(a.class_name ?? '').trim()) errors.push(`${at} choose the Clubworx class it books.`);
+    if (name && (a.weekdays ?? []).length === 0) errors.push(`${at} tick at least one weekday.`);
+    const price = dollarsToCents(a.price);
+    if (name && price === null) errors.push(`${at} enter its price in dollars.`);
+    const feeText = String(a.fee ?? '').trim();
+    const fee = feeText === '' ? 5000 : dollarsToCents(feeText);
+    if (name && fee === null) errors.push(`${at} the non-refundable fee is not an amount in dollars.`);
+    return {
+      ...(a.id ? { id: a.id } : {}),
+      display_name: name,
+      class_name: String(a.class_name ?? '').trim(),
+      weekdays: TIMETABLE_DAYS.filter((d) => (a.weekdays ?? []).includes(d)),
+      price_cents: price,
+      invitation_only: a.invitation_only === true,
+      non_refundable_fee_cents: fee,
+    };
+  });
+}
+
 // ── Classes ──────────────────────────────────────────────────────────────
 
 /**
- * Add a Clubworx class to the chosen list by name, or remove it (and any
- * exception naming it). A session row on any day picks its class: pass
- * `row.class_name`.
+ * Add a Clubworx class to the chosen list by name, or remove it. A session row
+ * on any day picks its class: pass `row.class_name`.
  */
 export function toggleChosenClass(chosen, name) {
-  if (chosen.some((c) => c.class_name === name)) {
-    return chosen
-      .filter((c) => c.class_name !== name)
-      .map((c) => ({ ...c, second_session_classes: c.second_session_classes.filter((n) => n !== name) }));
-  }
+  if (chosen.some((c) => c.class_name === name)) return chosen.filter((c) => c.class_name !== name);
   return [...chosen, newOption(name, name)];
 }
 
@@ -329,10 +367,9 @@ function newOption(className, displayName) {
     class_name: className,
     location_name: null,
     term_price: '',
-    second_session_price: '',
     two_session: false,
-    second_session_classes: [],
     pairs: [],
+    addons: [],
   };
 }
 
@@ -342,6 +379,17 @@ const nextPairKey = () => `pair-${(pairSeq += 1)}`;
 /** A new pair for a two-day option (vouchers#171), neither session chosen yet; `key` tells unsaved pairs apart. */
 export function newPair() {
   return { id: null, key: nextPairKey(), main: null, partner: null };
+}
+
+let addonSeq = 0;
+const nextAddonKey = () => `addon-${(addonSeq += 1)}`;
+
+/** A new named add-on for a one-day option (vouchers#172), blank, with the $50 fee; `key` tells unsaved add-ons apart. */
+export function newAddon() {
+  return {
+    id: null, key: nextAddonKey(), display_name: '', class_name: '', weekdays: [], price: '',
+    invitation_only: false, fee: NON_REFUNDABLE_FEE_DEFAULT,
+  };
 }
 
 /** A card's stable key: the option's id, or the key it was given when added. */
@@ -355,16 +403,9 @@ export function addOption(chosen, className) {
   return [...chosen, newOption(className, '')];
 }
 
-/**
- * Remove one option. Exceptions naming its Clubworx class go only when no
- * other option on that class is left.
- */
+/** Remove one option. */
 export function removeOption(chosen, option) {
-  const rest = chosen.filter((c) => c !== option);
-  if (rest.some((c) => c.class_name === option.class_name)) return rest;
-  return rest.map((c) => ({
-    ...c, second_session_classes: c.second_session_classes.filter((n) => n !== option.class_name),
-  }));
+  return chosen.filter((c) => c !== option);
 }
 
 // ── The Clubworx class list, laid out like the timetable (vouchers#157) ──
@@ -539,9 +580,28 @@ export function pairCounts(pair, classes) {
   };
 }
 
-/** Classes that may be offered as another class's second-session exception. */
-export function exceptionCandidates(chosen, className) {
-  return [...new Set(chosen.map((c) => c.class_name))].filter((n) => n !== className);
+// ── Add-ons of a one-day option (vouchers#172) ───────────────────────────
+
+/** The weekdays a Clubworx class runs in `classes` (the loaded list), Monday first: an add-on's day choices. */
+export function addonWeekdays(className, classes) {
+  const c = (classes ?? []).find((x) => x.name === className);
+  const days = new Set((c?.sessions ?? []).map((s) => s.weekday));
+  return TIMETABLE_DAYS.filter((d) => days.has(d));
+}
+
+/**
+ * What is wrong with an add-on, in words, or null. Its class is checked against
+ * the loaded class list only when there is one (the Worker refuses the save of
+ * an add-on whose class has no saved sessions on its weekdays).
+ */
+export function addonProblem(addon, classes) {
+  if (!String(addon?.class_name ?? '').trim()) return 'Choose the Clubworx class it books.';
+  if (!(addon.weekdays ?? []).length) return 'Tick at least one weekday.';
+  if (!classes?.length) return null;
+  const runs = addonWeekdays(addon.class_name, classes);
+  if (addon.weekdays.some((d) => runs.includes(d))) return null;
+  const days = TIMETABLE_DAYS.filter((d) => addon.weekdays.includes(d)).join(' or ');
+  return `${addon.class_name} has no sessions on ${days} in the sessions read for this term — choose other days.`;
 }
 
 // ── Saved sessions (vouchers#156) ────────────────────────────────────────
@@ -579,9 +639,17 @@ export function lateStartWarning(form, savedClasses) {
     c.class_name,
     ...(c.two_session ? (c.pairs ?? []).flatMap((p) => [p.main?.class_name, p.partner?.class_name]) : []),
   ].filter(Boolean)));
+  // A one-day option's add-ons, on their weekdays only (vouchers#172).
+  const addonDays = new Map();
+  for (const c of form.classes ?? []) {
+    for (const a of c.two_session ? [] : (c.addons ?? [])) {
+      if (!a.class_name) continue;
+      addonDays.set(a.class_name, new Set([...(addonDays.get(a.class_name) ?? []), ...(a.weekdays ?? [])]));
+    }
+  }
+  const counts = (c, s) => chosen.has(c.name) || (addonDays.get(c.name)?.has(s.weekday) ?? false);
   const firsts = (savedClasses ?? [])
-    .filter((c) => chosen.has(c.name))
-    .flatMap((c) => (c.sessions ?? []).map((s) => s.first_date))
+    .flatMap((c) => (c.sessions ?? []).filter((s) => counts(c, s)).map((s) => s.first_date))
     .filter(isRealDay)
     .sort();
   const first = firsts[0] ?? (isRealDay(form.term_starts_on) ? form.term_starts_on : null);
