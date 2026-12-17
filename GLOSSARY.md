@@ -949,3 +949,33 @@ or a match under another email.
 A child new to Urban Jungle (a created contact) owes a signed waiver. The
 confirmation email carries the term's waiver link; staff tick **Waiver received**
 when it is in.
+
+### Session group
+
+One Clubworx class name on one weekday, at one start time and location (e.g.
+Monday 4:00 pm Wombats, Squad Space) — a row in the term settings class list.
+A class that runs on two days is two session groups. Its dated Clubworx events
+are saved with the term (the Worker reads them on every save). Full definition:
+vouchers `docs/GLOSSARY.md`.
+
+### Partner session
+
+The one session group a **two-session class** adds to every enrolment in it,
+chosen on the class card with the partner picker (e.g. Team's partner is Punks
+in the Gym, Thursday 4:00 pm, Squad Space). It is usually another class's group
+and need not be on offer itself. A two-session class cannot be saved without
+one, and the save is refused if the partner has no sessions in the term. It is
+booked from the parent's chosen main session's first date to the end of term,
+at no extra price.
+
+*Avoid*: "second session" for it — a second session is the optional, separately
+priced add-on of a one-session class.
+
+### Mid-term enrolment online
+
+The per-term tick in **Checkout and confirmation**. Off (the default): online
+enrolment is full-term only — a session group closes online 1 hour before its
+first session, and parents call the desk to join later. On: a group stays open
+online while it has a session at least 1 hour ahead; the enrolment books every
+session from there to the end of term and is priced by sessions left (the
+Worker's price note, shown under the tick, says how).
