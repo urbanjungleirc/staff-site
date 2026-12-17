@@ -28,6 +28,33 @@
       "category": "Classes"
     },
     {
+      "type": "tool",
+      "id": "enrolment-settings",
+      "name": "Enrolment term setup",
+      "description": "Set up an online enrolment term: dates, classes, prices and membership plans.",
+      "shortName": "ENR",
+      "path": "enrolments/settings.html",
+      "category": "Classes"
+    },
+    {
+      "type": "tool",
+      "id": "enrolment-students",
+      "name": "Current students",
+      "description": "The priority list for online enrolment: import it from Clubworx class bookings, add or fix students by hand.",
+      "shortName": "CUR",
+      "path": "enrolments/students.html",
+      "category": "Classes"
+    },
+    {
+      "type": "tool",
+      "id": "enrolments",
+      "name": "Enrolments",
+      "description": "Every family's class enrolment and payment for a term: search, filter, export, and retry or resend what failed.",
+      "shortName": "ENL",
+      "path": "enrolments/index.html",
+      "category": "Classes"
+    },
+    {
       "type": "group",
       "id": "group-bookings",
       "name": "Group Bookings",

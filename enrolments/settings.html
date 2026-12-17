@@ -1,0 +1,751 @@
+<!--
+  Enrolment term setup — staff create and edit an enrolment term.
+
+  vouchers#144, spec vouchers#143. Every value on this page is read from and
+  saved to the uj-payments Worker (/v1/staff/enrolments/*) through the
+  portal's payments proxy; the Worker re-validates every save and reads
+  Clubworx (classes, membership plans) itself, paced. This page holds no
+  secrets and no rules the Worker does not also enforce.
+
+  Conversions between what staff type and the Worker's term body live in
+  enrolments/settings-logic.js, which is unit tested. This file is not.
+
+  Bump the `?v=` below whenever settings-logic.js gains or renames an export —
+  there is no build step, and a stale cached module renders a blank form. The
+  boot check in init() turns that into a message.
+-->
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Enrolment term setup - staff portal</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Crect%20width='24'%20height='24'%20rx='6'%20fill='%238b1c23'/%3E%3Cg%20fill='none'%20stroke='%23fff'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='4'%20y='5'%20width='16'%20height='15'%20rx='2'/%3E%3Cpath%20d='M4%2010h16M9%203v4M15%203v4'/%3E%3C/g%3E%3C/svg%3E">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: { uj: { DEFAULT: '#8b1c23', dark: '#6b181e', light: '#ab2930' } },
+          fontFamily: { sans: ['"Inter"', '"Segoe UI"', 'system-ui', '-apple-system', 'sans-serif'] },
+          borderRadius: { card: '18px' },
+        },
+      },
+    };
+  </script>
+  <!-- Above the Alpine tag on purpose: module scripts run in document order,
+       so both globals exist before any expression evaluates. -->
+  <script type="module">
+    import * as logic from './settings-logic.js?v=2';
+    import * as calendar from '../school-booking/calendar.js?v=8';
+    import * as datePicker from './date-picker.js?v=1';
+    window.enrolmentSettingsLogic = logic;
+    window.enrolmentCalendar = calendar;
+    window.enrolmentDatePicker = datePicker;
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <link rel="stylesheet" href="controls.css?v=1">
+  <style>
+    [x-cloak] { display: none !important; }
+
+    :root {
+      --uj: #8b1c23;
+      --border-soft: rgba(31, 41, 55, 0.08);
+      --ink-primary: #111827;
+      --ink-secondary: #4b5563;
+      --ink-muted: #817476;
+    }
+
+    .hub-header {
+      background:
+        radial-gradient(circle at 20% -20%, rgba(171, 49, 57, 0.32), transparent 55%),
+        linear-gradient(145deg, rgba(107, 24, 30, 0.95), rgba(139, 28, 35, 0.92));
+    }
+    .panel {
+      background: #fff;
+      border: 1px solid var(--border-soft);
+      border-radius: 18px;
+      box-shadow: 0 12px 30px -24px rgba(15, 23, 42, 1);
+      padding: 28px 32px;
+    }
+    .header-icon {
+      width: 58px; height: 58px; border-radius: 18px; color: var(--uj);
+      background: linear-gradient(135deg, #f4d4d8, #e0a9b0);
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      box-shadow: 0 12px 24px -10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .header-icon svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .nav-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 15px; }
+    .nav-icon svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+    .section-title { font-size: 1.05rem; font-weight: 700; color: var(--ink-primary); }
+    .section-note { font-size: 0.8rem; color: var(--ink-muted); margin-top: 2px; }
+    .field-label {
+      display: block; font-size: 0.67rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.05em; color: #6b7280; margin-bottom: 6px;
+    }
+    .text-field {
+      width: 100%; border: 1px solid rgba(31, 41, 55, 0.15); border-radius: 12px; background: #fff;
+      padding: 8px 12px; font: inherit; font-size: 0.875rem; color: #1f2937;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+    .text-field:focus { outline: none; border-color: var(--uj); box-shadow: 0 0 0 3px rgba(139, 28, 35, 0.12); }
+    .text-field.narrow { width: 6.5rem; font-variant-numeric: tabular-nums; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 12px;
+      font-size: 0.875rem; font-weight: 600; transition: background 150ms ease, border-color 150ms ease;
+    }
+    .btn:disabled { opacity: 0.5; cursor: default; }
+    .btn-primary { background: var(--uj); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: #6b181e; }
+    .btn-quiet { border: 1px solid rgba(139, 28, 35, 0.25); color: var(--uj); background: #fff; }
+    .btn-quiet:hover:not(:disabled) { background: rgba(139, 28, 35, 0.06); }
+
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid rgba(31, 41, 55, 0.15); background: #fff; font-size: 0.78rem; color: var(--ink-secondary);
+    }
+    .chip.on { border-color: var(--uj); background: rgba(139, 28, 35, 0.08); color: var(--uj); font-weight: 600; }
+
+    .pick-row {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border-soft); background: #fff; text-align: left;
+    }
+    .pick-row:hover { border-color: rgba(139, 28, 35, 0.3); }
+    .pick-row.on { border-color: var(--uj); background: rgba(139, 28, 35, 0.05); }
+    .tick {
+      width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid rgba(31, 41, 55, 0.25);
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .pick-row.on .tick, .tick.on { background: var(--uj); border-color: var(--uj); }
+    .tick svg { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+
+    .class-card { border: 1px solid var(--border-soft); border-radius: 14px; padding: 14px 16px; }
+
+    /* Combobox — the portal's dropdown (vouchers/index.html). No native <select>. */
+
+    @media (max-width: 720px) {
+      .panel { padding: 20px 16px; border-radius: 16px; }
+    }
+  </style>
+</head>
+<!-- No x-init calling init(): Alpine calls a component's own init() for us,
+     and naming it here as well runs the bootstrap twice (vouchers#70). -->
+<body class="bg-neutral-100 text-neutral-900 min-h-screen antialiased font-sans"
+  x-data="enrolmentSettings()" x-cloak>
+
+  <header class="hub-header text-white">
+    <div class="max-w-[1180px] mx-auto px-6 pt-10 pb-16 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
+      <div class="flex items-center gap-4 shrink-0">
+        <div class="header-icon">
+          <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>
+        </div>
+        <div>
+          <div class="text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-white/65 leading-none mb-2">Staff Portal</div>
+          <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-white leading-none">Enrolment term setup</h1>
+          <p class="text-sm text-white/75 mt-2">Dates, classes, prices and membership plans for online class enrolment. All times are Perth time.</p>
+        </div>
+      </div>
+      <nav class="flex items-center gap-1.5 flex-wrap sm:justify-end">
+        <a href="students.html"
+          class="px-4 py-2 rounded-xl border border-white/30 bg-white/[0.12] text-white hover:bg-white/[0.22] text-[0.9rem] font-semibold transition-all inline-flex items-center gap-1.5">
+          Current students
+        </a>
+        <a href="/"
+          class="px-4 py-2 rounded-xl border border-white/30 bg-white/[0.12] text-white hover:bg-white/[0.22] text-[0.9rem] font-semibold transition-all inline-flex items-center gap-1.5">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></span>
+          Back to the hub
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-[1180px] mx-auto w-full px-4 pb-16 -mt-10 space-y-5">
+
+    <!-- Load errors and the stale-script message. Rose: something is wrong. -->
+    <div x-show="loadError" class="panel !py-4 bg-rose-50 border-rose-200 text-rose-800 text-sm" x-text="loadError"></div>
+    <div x-show="loading" class="panel text-center text-sm text-neutral-500">Loading…</div>
+
+    <template x-if="!loading && !scriptStale">
+      <div class="space-y-5">
+
+        <!-- ── Which term ───────────────────────────────────────────── -->
+        <section class="panel">
+          <div class="flex flex-col sm:flex-row sm:items-end gap-4">
+            <div class="sm:w-80">
+              <span class="field-label">Term</span>
+              <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
+                  <span x-text="form.id ? (form.name || 'Untitled term') : 'New term'"></span>
+                  <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div x-show="open" x-transition.origin.top x-cloak class="combo-menu">
+                  <button type="button" role="option" class="combo-option" :class="!form.id && 'active'"
+                    @click="newTerm(); open = false">+ New term</button>
+                  <template x-for="t in terms" :key="t.id">
+                    <button type="button" role="option" class="combo-option" :class="form.id === t.id && 'active'"
+                      @click="openTerm(t.id); open = false">
+                      <span x-text="t.name"></span>
+                      <span class="text-xs text-neutral-400" x-text="t.term_starts_on"></span>
+                    </button>
+                  </template>
+                </div>
+              </div>
+            </div>
+            <div class="flex-1">
+              <span class="field-label">Term name</span>
+              <input type="text" class="text-field" x-model="form.name" placeholder="Term 1 2027">
+            </div>
+          </div>
+
+          <div class="mt-5 flex flex-wrap gap-5">
+            <template x-for="f in dayFields('term')" :key="f.key">
+              <div>
+                <span class="field-label" x-text="f.label"></span>
+                <div class="dp-anchor">
+                  <button type="button" class="dp-field" :aria-expanded="datePicker === f.key ? 'true' : 'false'"
+                    aria-haspopup="dialog" :aria-label="f.label" @click="toggleDatePicker(f.key)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    <span :class="dayFor(f.key) ? '' : 'dp-unset'" x-text="dayText(dayFor(f.key))"></span>
+                  </button>
+                  <div class="dp-dropdown" x-show="datePicker === f.key" x-cloak role="dialog" :aria-label="f.label"
+                    @click.outside="closeDatePicker(f.key)" @keydown.escape.window="closeDatePicker(f.key)">
+                    <div class="dp-header">
+                      <button type="button" class="dp-nav" aria-label="Previous month" @click="stepMonth(-1)">&#8592;</button>
+                      <span class="dp-month-label" x-text="monthText()"></span>
+                      <button type="button" class="dp-nav" aria-label="Next month" @click="stepMonth(1)">&#8594;</button>
+                    </div>
+                    <div class="dp-weekdays"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+                    <div class="dp-grid">
+                      <template x-for="cell in monthCells()" :key="cell.key">
+                        <button type="button"
+                          :class="cell.empty ? 'dp-day dp-empty' : 'dp-day' + (cell.selected ? ' dp-selected' : cell.today ? ' dp-today' : '')"
+                          :disabled="cell.disabled" :aria-label="cell.label" @click="cell.empty || pickDay(cell.iso)"
+                          x-text="cell.day"></button>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+        </section>
+
+        <!-- ── Enrolment windows ────────────────────────────────────── -->
+        <section class="panel">
+          <h2 class="section-title">Enrolment windows</h2>
+          <p class="section-note">Perth time. Before priority opens and after close, enrolment is refused. Between priority and public opening only current students on the list can enrol.</p>
+          <div class="mt-4 space-y-4">
+            <template x-for="f in dayFields('windows')" :key="f.key">
+              <div class="flex flex-wrap items-end gap-3">
+                <div>
+                  <span class="field-label" x-text="f.label"></span>
+                  <div class="dp-anchor">
+                    <button type="button" class="dp-field" :aria-expanded="datePicker === f.key ? 'true' : 'false'"
+                      aria-haspopup="dialog" :aria-label="f.label" @click="toggleDatePicker(f.key)">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                      <span :class="dayFor(f.key) ? '' : 'dp-unset'" x-text="dayText(dayFor(f.key))"></span>
+                    </button>
+                    <div class="dp-dropdown" x-show="datePicker === f.key" x-cloak role="dialog" :aria-label="f.label"
+                      @click.outside="closeDatePicker(f.key)" @keydown.escape.window="closeDatePicker(f.key)">
+                      <div class="dp-header">
+                        <button type="button" class="dp-nav" aria-label="Previous month" @click="stepMonth(-1)">&#8592;</button>
+                        <span class="dp-month-label" x-text="monthText()"></span>
+                        <button type="button" class="dp-nav" aria-label="Next month" @click="stepMonth(1)">&#8594;</button>
+                      </div>
+                      <div class="dp-weekdays"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+                      <div class="dp-grid">
+                        <template x-for="cell in monthCells()" :key="cell.key">
+                          <button type="button"
+                            :class="cell.empty ? 'dp-day dp-empty' : 'dp-day' + (cell.selected ? ' dp-selected' : cell.today ? ' dp-today' : '')"
+                            :disabled="cell.disabled" :aria-label="cell.label" @click="cell.empty || pickDay(cell.iso)"
+                            x-text="cell.day"></button>
+                        </template>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <span class="field-label">Time (24-hour)</span>
+                  <input type="text" inputmode="numeric" class="text-field narrow" placeholder="08:00"
+                    x-model="form[f.key].time" :aria-label="`${f.label} time`">
+                </div>
+                <div class="text-sm text-neutral-500 pb-2" x-text="windowLabel(f.key)"></div>
+              </div>
+            </template>
+          </div>
+        </section>
+
+        <!-- ── Classes ──────────────────────────────────────────────── -->
+        <section class="panel">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 class="section-title">Classes on offer</h2>
+              <p class="section-note">Chosen from the classes running in Clubworx between the first and last day of term.</p>
+            </div>
+            <button type="button" class="btn btn-quiet" :disabled="classesLoading" @click="loadClubworxClasses()"
+              x-text="classesLoading ? 'Reading Clubworx…' : (clubworxClasses.length ? 'Reload classes from Clubworx' : 'Load classes from Clubworx')"></button>
+          </div>
+
+          <div x-show="classesError" class="mt-3 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200" x-text="classesError"></div>
+          <div x-show="classesTruncated" class="mt-3 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-800 border border-amber-200">
+            Clubworx returned more events than this page reads, so the class list may be incomplete. Narrow the term dates and reload.
+          </div>
+
+          <div x-show="clubworxClasses.length" class="mt-4 grid sm:grid-cols-2 gap-2">
+            <template x-for="c in clubworxClasses" :key="c.name">
+              <button type="button" class="pick-row" :class="isChosen(c.name) && 'on'" @click="toggleClass(c)">
+                <span>
+                  <span class="block font-semibold text-sm text-neutral-800" x-text="c.name"></span>
+                  <span class="block text-xs text-neutral-500" x-text="sessionText(c.sessions)"></span>
+                </span>
+                <span class="tick"><svg viewBox="0 0 24 24" x-show="isChosen(c.name)"><path d="M5 12l5 5 9-10"/></svg></span>
+              </button>
+            </template>
+          </div>
+
+          <div class="mt-5 space-y-3">
+            <div x-show="!form.classes.length" class="text-sm text-neutral-500">No classes chosen yet.</div>
+            <template x-for="(c, i) in form.classes" :key="c.class_name">
+              <div class="class-card">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="font-semibold text-neutral-800" x-text="c.class_name"></div>
+                  <button type="button" class="text-xs font-semibold text-rose-700 hover:underline" @click="removeClass(c.class_name)">Remove</button>
+                </div>
+                <div class="mt-3 flex flex-wrap items-end gap-4">
+                  <div>
+                    <span class="field-label">Term price ($)</span>
+                    <input type="text" inputmode="decimal" class="text-field narrow" placeholder="250.00" x-model="c.term_price">
+                  </div>
+                  <div x-show="!c.two_session">
+                    <span class="field-label">Second-session price ($)</span>
+                    <input type="text" inputmode="decimal" class="text-field narrow" placeholder="none" x-model="c.second_session_price">
+                  </div>
+                  <button type="button" class="chip" :class="c.two_session && 'on'" @click="c.two_session = !c.two_session">
+                    <span class="tick" :class="c.two_session && 'on'"><svg viewBox="0 0 24 24" x-show="c.two_session"><path d="M5 12l5 5 9-10"/></svg></span>
+                    Two-session class (both weekly sessions, one price)
+                  </button>
+                </div>
+                <div class="mt-3" x-show="!c.two_session && candidates(c.class_name).length">
+                  <span class="field-label">Also allowed as a second session</span>
+                  <div class="flex flex-wrap gap-2">
+                    <template x-for="other in candidates(c.class_name)" :key="other">
+                      <button type="button" class="chip" :class="c.second_session_classes.includes(other) && 'on'"
+                        @click="toggleException(c, other)" x-text="other"></button>
+                    </template>
+                  </div>
+                  <p class="text-xs text-neutral-500 mt-1">The same class is always allowed as a second session; these are the exceptions (e.g. "Stone Team").</p>
+                </div>
+              </div>
+            </template>
+          </div>
+        </section>
+
+        <!-- ── Membership plans ─────────────────────────────────────── -->
+        <section class="panel">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 class="section-title">Membership plans</h2>
+              <p class="section-note">The two $0 Clubworx plans granted with this term's enrolments.</p>
+            </div>
+            <button type="button" class="btn btn-quiet" :disabled="plansLoading" @click="loadPlans()"
+              x-text="plansLoading ? 'Reading Clubworx…' : (plans.length ? 'Reload plans' : 'Load plans from Clubworx')"></button>
+          </div>
+          <div x-show="plansError" class="mt-3 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200" x-text="plansError"></div>
+
+          <div class="mt-4 grid lg:grid-cols-[1fr_1fr] gap-6">
+            <div class="space-y-4">
+              <template x-for="slot in planSlots" :key="slot.key">
+                <div>
+                  <span class="field-label" x-text="slot.label"></span>
+                  <div class="combo" x-data="{ open: false, filter: '' }" @click.outside="open = false" @keydown.escape.window="open = false">
+                    <button type="button" class="combo-trigger" @click="open = !open; open && !plans.length && !plansLoading && loadPlans()" :aria-expanded="open.toString()">
+                      <span :class="form[slot.key] ? '' : 'text-neutral-400'" x-text="planText(form[slot.key])"></span>
+                      <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <div x-show="open" x-transition.origin.top x-cloak class="combo-menu">
+                      <input type="text" class="text-field mb-2" placeholder="Filter plans" x-model="filter">
+                      <button type="button" role="option" class="combo-option" @click="form[slot.key] = ''; open = false">No plan yet</button>
+                      <template x-for="p in plans.filter((p) => p.name.toLowerCase().includes(filter.toLowerCase()))" :key="p.id">
+                        <button type="button" role="option" class="combo-option" :class="form[slot.key] === p.id && 'active'"
+                          @click="form[slot.key] = p.id; open = false">
+                          <span x-text="p.name"></span>
+                          <span class="text-xs text-neutral-400" x-text="`#${p.id}`"></span>
+                        </button>
+                      </template>
+                    </div>
+                  </div>
+                  <!-- The name Clubworx had for the saved plan: a plan still named
+                       for last term is the thing to spot here. -->
+                  <p class="text-xs mt-1 text-sky-800" x-show="savedPlanName(slot.saved)"
+                    x-text="`Saved: ${savedPlanName(slot.saved)}`"></p>
+                </div>
+              </template>
+
+              <template x-for="f in dayFields('plans')" :key="f.key">
+                <div>
+                  <span class="field-label" x-text="f.label"></span>
+                  <div class="dp-anchor">
+                    <button type="button" class="dp-field" :aria-expanded="datePicker === f.key ? 'true' : 'false'"
+                      aria-haspopup="dialog" :aria-label="f.label" @click="toggleDatePicker(f.key)">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                      <span :class="dayFor(f.key) ? '' : 'dp-unset'" x-text="dayText(dayFor(f.key))"></span>
+                    </button>
+                    <div class="dp-dropdown" x-show="datePicker === f.key" x-cloak role="dialog" :aria-label="f.label"
+                      @click.outside="closeDatePicker(f.key)" @keydown.escape.window="closeDatePicker(f.key)">
+                      <div class="dp-header">
+                        <button type="button" class="dp-nav" aria-label="Previous month" @click="stepMonth(-1)">&#8592;</button>
+                        <span class="dp-month-label" x-text="monthText()"></span>
+                        <button type="button" class="dp-nav" aria-label="Next month" @click="stepMonth(1)">&#8594;</button>
+                      </div>
+                      <div class="dp-weekdays"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+                      <div class="dp-grid">
+                        <template x-for="cell in monthCells()" :key="cell.key">
+                          <button type="button"
+                            :class="cell.empty ? 'dp-day dp-empty' : 'dp-day' + (cell.selected ? ' dp-selected' : cell.today ? ' dp-today' : '')"
+                            :disabled="cell.disabled" :aria-label="cell.label" @click="cell.empty || pickDay(cell.iso)"
+                            x-text="cell.day"></button>
+                        </template>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="text-xs text-neutral-500 mt-1">Two weeks before the first day of term. A membership starts on this date, or today if this date has passed.</p>
+                </div>
+              </template>
+            </div>
+
+            <div class="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4">
+              <div class="text-sm font-semibold text-amber-900 mb-2">Before you pick — in Clubworx, for both plans:</div>
+              <ol class="list-decimal pl-5 space-y-1.5 text-sm text-amber-900">
+                <template x-for="step in checklist" :key="step">
+                  <li x-text="step"></li>
+                </template>
+              </ol>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── Hold, waiver, email ──────────────────────────────────── -->
+        <section class="panel">
+          <h2 class="section-title">Checkout and confirmation</h2>
+          <div class="mt-4 grid sm:grid-cols-[auto_1fr] gap-5">
+            <div>
+              <span class="field-label">Hold length (minutes)</span>
+              <input type="text" inputmode="numeric" class="text-field narrow" x-model="form.hold_minutes">
+              <p class="text-xs text-neutral-500 mt-1">30 or more — Stripe Checkout cannot expire sooner.</p>
+            </div>
+            <div>
+              <span class="field-label">Waiver link (required)</span>
+              <input type="text" inputmode="url" class="text-field" placeholder="https://…" x-model="form.waiver_url">
+              <p class="text-xs text-neutral-500 mt-1">Sent in the confirmation to families new to Urban Jungle.</p>
+            </div>
+          </div>
+          <div class="mt-5">
+            <span class="field-label">Confirmation email wording</span>
+            <textarea rows="5" class="text-field" x-model="form.confirmation_email_copy"
+              placeholder="A short note added to every enrolment confirmation."></textarea>
+          </div>
+        </section>
+
+        <!-- ── Save ─────────────────────────────────────────────────── -->
+        <section class="panel !py-5">
+          <div x-show="formErrors.length" class="mb-4 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200">
+            <div class="font-semibold mb-1">Not saved — please fix:</div>
+            <ul class="list-disc pl-5 space-y-0.5"><template x-for="e in formErrors" :key="e"><li x-text="e"></li></template></ul>
+          </div>
+          <div x-show="saveError" class="mb-4 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200" x-text="saveError"></div>
+          <div x-show="saved" class="mb-4 rounded-xl px-4 py-3 text-sm bg-emerald-50 text-emerald-800 border border-emerald-200" x-text="saved"></div>
+          <div class="flex items-center gap-3">
+            <button type="button" class="btn btn-primary" :disabled="saving" @click="save()"
+              x-text="saving ? 'Saving…' : (form.id ? 'Save changes' : 'Create term')"></button>
+            <span class="text-xs text-neutral-500">Saving re-reads the chosen plans from Clubworx.</span>
+          </div>
+        </section>
+      </div>
+    </template>
+  </main>
+
+  <script>
+    const IS_LOCAL = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    const WORKER = IS_LOCAL ? 'https://uj-payments.urbanjungle.workers.dev' : '/api/payments';
+    const BASE = '/v1/staff/enrolments';
+
+    const REQUIRED_LOGIC = ['blankForm', 'termToForm', 'formToPayload', 'toggleChosenClass',
+      'exceptionCandidates', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST'];
+    const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
+
+    // Which date field lives where, and how it reads/writes the form.
+    const DAY_FIELDS = {
+      term: [
+        { key: 'term_starts_on', label: 'First day of term' },
+        { key: 'term_ends_on', label: 'Last day of term' },
+      ],
+      windows: [
+        { key: 'priority', label: 'Priority enrolment opens' },
+        { key: 'public', label: 'Public enrolment opens' },
+        { key: 'closes', label: 'Enrolment closes' },
+      ],
+      plans: [{ key: 'plans_start_on', label: 'Plans start on' }],
+    };
+    const WINDOW_KEYS = ['priority', 'public', 'closes'];
+
+    function enrolmentSettings() {
+      return {
+        loading: true,
+        loadError: '',
+        scriptStale: false,
+
+        terms: [],
+        savedTerm: null,
+        form: null,
+
+        clubworxClasses: [],
+        classesLoading: false,
+        classesError: '',
+        classesTruncated: false,
+
+        plans: [],
+        plansLoading: false,
+        plansError: '',
+        planSlots: [
+          { key: 'plan_one_id', label: '1 session a week plan', saved: 'plan_one' },
+          { key: 'plan_two_id', label: '2 sessions a week plan', saved: 'plan_two' },
+        ],
+        checklist: [],
+
+        // The house date picker (date-picker.js): a day field is form[key],
+        // a window's day is form[key].date; the last day of term can't
+        // precede the first.
+        ...(window.enrolmentDatePicker?.datePickerState({
+          calendar: () => window.enrolmentCalendar,
+          read(key) { return this.dayFor(key); },
+          write(key, day) {
+            if (WINDOW_KEYS.includes(key)) this.form[key].date = day;
+            else this.form[key] = day;
+          },
+          min(key) { return key === 'term_ends_on' ? this.form.term_starts_on : ''; },
+        }) ?? {}),
+
+        formErrors: [],
+        saveError: '',
+        saved: '',
+        saving: false,
+
+        async init() {
+          const logic = window.enrolmentSettingsLogic;
+          const cal = window.enrolmentCalendar;
+          const missing = [
+            ...REQUIRED_LOGIC.filter((k) => logic?.[k] === undefined),
+            ...REQUIRED_CALENDAR.filter((k) => typeof cal?.[k] !== 'function'),
+            ...(typeof window.enrolmentDatePicker?.datePickerState === 'function' ? [] : ['datePickerState']),
+          ];
+          if (missing.length) {
+            this.scriptStale = true;
+            this.loading = false;
+            this.loadError = 'This page loaded an out-of-date script, so the form cannot be shown. '
+              + 'Reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac). '
+              + `If it keeps happening, tell Jiri — missing: ${missing.join(', ')}.`;
+            return;
+          }
+          this.form = logic.blankForm();
+          this.checklist = logic.PLAN_CHECKLIST;
+
+          if (IS_LOCAL) {
+            const hash = window.location.hash.slice(1);
+            if (hash) {
+              localStorage.setItem('uj_staff_secret', hash);
+              history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+          } else {
+            localStorage.removeItem('uj_staff_secret');
+          }
+
+          try {
+            const { terms } = await this.api(`${BASE}/terms`);
+            this.terms = terms;
+            // Open the newest term; a new one is one click away.
+            if (terms.length) this.useTerm(terms[0]);
+          } catch (e) {
+            this.loadError = `Could not load the terms — ${e.message}`;
+          } finally {
+            this.loading = false;
+          }
+        },
+
+        // ── Terms ─────────────────────────────────────────────────────
+        useTerm(term) {
+          this.savedTerm = term;
+          this.form = window.enrolmentSettingsLogic.termToForm(term);
+          this.formErrors = [];
+          this.saveError = '';
+          this.saved = '';
+        },
+
+        newTerm() {
+          this.savedTerm = null;
+          this.form = window.enrolmentSettingsLogic.blankForm();
+          this.clubworxClasses = [];
+          this.formErrors = [];
+          this.saveError = '';
+          this.saved = '';
+        },
+
+        async openTerm(id) {
+          try {
+            const { term } = await this.api(`${BASE}/terms/${encodeURIComponent(id)}`);
+            this.useTerm(term);
+            this.clubworxClasses = [];
+          } catch (e) {
+            this.saveError = `Could not open that term — ${e.message}`;
+          }
+        },
+
+        async save() {
+          this.saved = '';
+          this.saveError = '';
+          const { payload, errors } = window.enrolmentSettingsLogic.formToPayload(this.form);
+          this.formErrors = errors;
+          if (!payload) return;
+
+          this.saving = true;
+          try {
+            const path = this.form.id ? `${BASE}/terms/${encodeURIComponent(this.form.id)}` : `${BASE}/terms`;
+            const { term } = await this.api(path, { method: 'POST', body: payload });
+            const created = !this.form.id;
+            this.useTerm(term);
+            this.saved = created ? `Created ${term.name}.` : `Saved ${term.name}.`;
+            const { terms } = await this.api(`${BASE}/terms`);
+            this.terms = terms;
+          } catch (e) {
+            this.saveError = e.status === 401
+              ? 'Your staff sign-in has lapsed, so nothing was saved. Reload the page to sign in again, then save.'
+              : `Not saved — ${e.message}`;
+          } finally {
+            this.saving = false;
+          }
+        },
+
+        // ── Clubworx classes ──────────────────────────────────────────
+        async loadClubworxClasses() {
+          this.classesError = '';
+          this.classesTruncated = false;
+          const from = this.form.term_starts_on;
+          const to = this.form.term_ends_on;
+          if (!from || !to) {
+            this.classesError = 'Choose the first and last day of term first — the class list is read for those dates.';
+            return;
+          }
+          this.classesLoading = true;
+          try {
+            const res = await this.api(`${BASE}/clubworx/classes?from=${from}&to=${to}`);
+            this.clubworxClasses = res.classes;
+            this.classesTruncated = res.truncated === true;
+            if (!res.classes.length) this.classesError = 'Clubworx has no classes between those dates.';
+          } catch (e) {
+            this.classesError = `Could not read the classes from Clubworx — ${e.message}`;
+          } finally {
+            this.classesLoading = false;
+          }
+        },
+
+        isChosen(name) {
+          return this.form.classes.some((c) => c.class_name === name);
+        },
+
+        toggleClass(c) {
+          this.form.classes = window.enrolmentSettingsLogic.toggleChosenClass(this.form.classes, c);
+        },
+
+        removeClass(name) {
+          this.form.classes = window.enrolmentSettingsLogic.toggleChosenClass(this.form.classes, { name });
+        },
+
+        candidates(name) {
+          return window.enrolmentSettingsLogic.exceptionCandidates(this.form.classes, name);
+        },
+
+        toggleException(c, other) {
+          c.second_session_classes = c.second_session_classes.includes(other)
+            ? c.second_session_classes.filter((n) => n !== other)
+            : [...c.second_session_classes, other];
+        },
+
+        sessionText(sessions) {
+          return window.enrolmentSettingsLogic.sessionSummary(sessions);
+        },
+
+        // ── Plans ─────────────────────────────────────────────────────
+        async loadPlans() {
+          this.plansError = '';
+          this.plansLoading = true;
+          try {
+            const res = await this.api(`${BASE}/clubworx/plans`);
+            this.plans = res.plans;
+          } catch (e) {
+            this.plansError = `Could not read the membership plans from Clubworx — ${e.message}`;
+          } finally {
+            this.plansLoading = false;
+          }
+        },
+
+        planText(id) {
+          if (!id) return 'Choose a plan';
+          const live = this.plans.find((p) => p.id === id);
+          if (live) return live.name;
+          const saved = [this.savedTerm?.plan_one, this.savedTerm?.plan_two].find((p) => p?.id === id);
+          return saved?.name ?? `Plan #${id}`;
+        },
+
+        savedPlanName(which) {
+          return this.savedTerm?.[which]?.name ?? '';
+        },
+
+        // ── Dates ─────────────────────────────────────────────────────
+        dayFields(group) {
+          return DAY_FIELDS[group];
+        },
+
+        dayFor(key) {
+          if (!this.form) return '';
+          return WINDOW_KEYS.includes(key) ? this.form[key].date : this.form[key];
+        },
+
+        dayText(day) {
+          return window.enrolmentSettingsLogic.dayLabel(day);
+        },
+
+        windowLabel(key) {
+          const { date, time } = this.form[key];
+          const local = window.enrolmentSettingsLogic.joinLocal(date, time);
+          return local ? window.enrolmentSettingsLogic.perthLabel(local) : '';
+        },
+
+        // ── Worker ────────────────────────────────────────────────────
+        // Errors carry .status so a lapsed Access session (401) reads
+        // differently from a refusal (400) — reloading only helps the first.
+        async api(path, { method = 'GET', body } = {}) {
+          const headers = IS_LOCAL ? { 'X-Staff-Secret': localStorage.getItem('uj_staff_secret') || '' } : {};
+          if (body !== undefined) headers['Content-Type'] = 'application/json';
+          const res = await fetch(WORKER + path, {
+            method,
+            headers,
+            ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+          });
+          if (!res.ok) {
+            let msg = `${res.status}`;
+            try {
+              const parsed = await res.json();
+              if (parsed?.error) msg = parsed.error;
+            } catch { /* non-JSON error body — the status is enough */ }
+            throw Object.assign(new Error(msg), { status: res.status });
+          }
+          return res.json();
+        },
+      };
+    }
+  </script>
+</body>
+</html>

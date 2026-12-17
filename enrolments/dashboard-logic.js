@@ -1,0 +1,193 @@
+// Pure helpers for enrolments/index.html — the enrolments dashboard
+// (vouchers#149, spec vouchers#143): paths, labels, badges and the notes that
+// tell staff what needs doing. The Worker filters, searches and re-checks
+// everything; nothing here decides who may do what.
+
+export const FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'needs_follow_up', label: 'Needs follow-up' },
+  { key: 'needs_review', label: 'New contact to check' },
+  { key: 'waiver_outstanding', label: 'Waiver outstanding' },
+  { key: 'held', label: 'Held' },
+  { key: 'paid', label: 'Paid' },
+  { key: 'refunded', label: 'Refunded' },
+];
+
+const BASE = '/v1/staff/enrolments';
+
+/** The list (or CSV) path for a term and the current view. */
+export function listPath(termId, { q = '', status = 'all' } = {}, csv = false) {
+  const params = new URLSearchParams();
+  const query = String(q ?? '').trim();
+  if (query) params.set('q', query);
+  if (status && status !== 'all') params.set('status', status);
+  const qs = params.toString();
+  return `${BASE}/terms/${encodeURIComponent(termId)}/enrolments${csv ? '.csv' : ''}${qs ? `?${qs}` : ''}`;
+}
+
+export const money = (cents) => `$${(Number(cents || 0) / 100).toFixed(2)}`;
+
+const SHORT_DAY = {
+  Monday: 'Mon', Tuesday: 'Tue', Wednesday: 'Wed', Thursday: 'Thu', Friday: 'Fri', Saturday: 'Sat', Sunday: 'Sun',
+};
+
+/** "17:30" → "5:30 pm" */
+function clock(hhmm) {
+  const [h, m] = String(hhmm).split(':').map(Number);
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+}
+
+/** Weekly slots → "Tue 5:30 pm, Thu 5:30 pm". */
+export function sessionsText(sessions) {
+  return (Array.isArray(sessions) ? sessions : [])
+    .map((s) => `${SHORT_DAY[s.weekday] ?? s.weekday} ${clock(s.start_time)}`).join(', ');
+}
+
+// Spelled in code, not Intl: ICU changed "Sep" to "Sept" once already.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const PERTH_OFFSET_MS = 8 * 60 * 60 * 1000; // no daylight saving
+
+/** An instant → "13 Jan, 10:10 am" on Perth's wall clock. */
+export function perthDateTime(iso) {
+  const ms = Date.parse(iso ?? '');
+  if (Number.isNaN(ms)) return '';
+  const d = new Date(ms + PERTH_OFFSET_MS);
+  const hhmm = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${clock(hhmm)}`;
+}
+
+// Tones map to literal classes in index.html (Tailwind's CDN only sees those):
+// ok = emerald, warn = amber, error = rose, info = sky, muted = neutral.
+const ENROLMENT_BADGES = {
+  held: { label: 'Held', tone: 'info' },
+  paid: { label: 'Paid — booking', tone: 'info' },
+  fulfilled: { label: 'Booked', tone: 'ok' },
+  needs_follow_up: { label: 'Needs follow-up', tone: 'warn' },
+  refunded: { label: 'Refunded', tone: 'error' },
+  released: { label: 'Hold released', tone: 'muted' },
+};
+
+const ORDER_BADGES = {
+  held: { label: 'Hold — not paid yet', tone: 'info' },
+  paid: { label: 'Paid', tone: 'ok' },
+  expired: { label: 'Hold expired', tone: 'muted' },
+  released: { label: 'Hold refused', tone: 'muted' },
+  refunded: { label: 'Refunded', tone: 'error' },
+};
+
+export const enrolmentBadge = (status) => ENROLMENT_BADGES[status] ?? { label: String(status), tone: 'muted' };
+export const orderBadge = (status) => ORDER_BADGES[status] ?? { label: String(status), tone: 'muted' };
+
+const sentence = (s) => String(s ?? '').trim().replace(/[.\s]+$/, '');
+
+/** What a family's card should tell staff to do, most urgent first. */
+export function attentionNotes(order) {
+  const notes = [];
+  if (order.confirmation_failed) {
+    notes.push({
+      tone: 'error',
+      text: `The parent's confirmation email was not sent (${sentence(order.last_error)}). Resend it.`,
+    });
+  }
+  for (const e of order.enrolments ?? []) {
+    if (e.status !== 'needs_follow_up') continue;
+    const what = `${e.child_name} · ${e.class_name}: ${sentence(e.last_error) || 'a background step failed'}.`;
+    notes.push({
+      tone: 'warn',
+      text: e.follow_up_email_failed
+        ? `${what} The frontdesk email about it also failed, so nobody has been told yet.`
+        : `${what} Frontdesk was emailed the steps.`,
+    });
+  }
+  const reviewed = new Set();
+  for (const e of order.enrolments ?? []) {
+    if (!e.needs_review || reviewed.has(e.child_name)) continue;
+    reviewed.add(e.child_name);
+    notes.push({
+      tone: 'warn',
+      text: `${e.child_name}: a new Clubworx contact was made — ${reviewReasonText(e.review_reason)}. `
+        + 'Check it is not a duplicate, then mark it reviewed.',
+    });
+  }
+  const owing = new Set();
+  for (const e of order.enrolments ?? []) {
+    if (e.waiver_outstanding && !owing.has(e.child_name)) {
+      owing.add(e.child_name);
+      notes.push({ tone: 'info', text: `${e.child_name} still owes a waiver.` });
+    }
+  }
+  return notes;
+}
+
+export const canRetry = (enrolment) => enrolment?.status === 'needs_follow_up';
+export const canResendConfirmation = (order) => order?.status === 'paid';
+
+// Staff fixed a follow-up by hand in Clubworx (perhaps another session): close
+// it without any Clubworx call. Retry would book the original dates again.
+export const canMarkDone = (enrolment) => enrolment?.status === 'needs_follow_up';
+
+export const doneConfirmText = (enrolment) =>
+  `Mark ${enrolment.child_name} (${enrolment.class_name}) as done?\n\n`
+  + 'Only if you have fixed it by hand in Clubworx — nothing more will be booked. '
+  + 'If you changed nothing, use Retry instead.';
+
+export const doneResultText = (enrolment) => `${enrolment.child_name} is marked done (fixed by hand).`;
+
+/** The download name the Worker chose. */
+export function csvFilename(disposition) {
+  const m = /filename="([^"]+)"/.exec(String(disposition ?? ''));
+  return m ? m[1] : 'uj-enrolments.csv';
+}
+
+export function retryResultText(enrolment, result) {
+  return result?.queued
+    ? `Retrying ${enrolment.child_name} in the background. It shows as Booked once it works; refresh in a minute or two.`
+    : `${enrolment.child_name} will be retried — ${sentence(result?.message)}.`;
+}
+
+// #150's reasons (migration 042) for making a new contact rather than reusing one.
+const REVIEW_REASONS = {
+  no_match: 'no Clubworx contact had this name',
+  several_matches: 'several Clubworx contacts have this name',
+  email_differs: 'a Clubworx contact has this name but a different email',
+};
+
+export const reviewReasonText = (reason) => REVIEW_REASONS[reason] ?? 'it was made by the online enrolment';
+
+// ── Refunds (vouchers#151) ───────────────────────────────────────────────
+// A display gate only: the Worker re-checks REFUND_ALLOWED_EMAILS on every
+// refund. `me` is GET /v1/staff/me (null when that call failed → hidden).
+
+export const canRefund = (order, me) => me?.can_refund === true
+  && order?.status === 'paid' && Boolean(order?.stripe_payment_intent);
+
+/** What a refund hands back: the rest of the order (Stripe refunds the remaining charge). */
+export const refundAmountCents = (order) => Math.max(0, Number(order?.total_cents || 0) - Number(order?.refunded_cents || 0));
+
+const amountText = (cents) => (cents / 100).toFixed(2);
+
+/** The typed confirmation: the exact amount plus a reason for the audit log. */
+export function refundCheck({ typed, reason }, order) {
+  const want = amountText(refundAmountCents(order));
+  const cleaned = String(typed ?? '').trim().replace(/^\$/, '');
+  const asNumber = cleaned === '' ? NaN : Number(cleaned);
+  if (!Number.isFinite(asNumber) || asNumber.toFixed(2) !== want) {
+    return { ok: false, problem: `Type the refund amount, ${want}, to confirm.` };
+  }
+  if (!String(reason ?? '').trim()) {
+    return { ok: false, problem: 'Say why you are refunding (it goes in the audit log).' };
+  }
+  return { ok: true, problem: '' };
+}
+
+export function refundResultText(order, result) {
+  if (result?.already_refunded) {
+    return { tone: 'info', text: 'This order was already refunded. Nothing more was sent to Stripe.' };
+  }
+  const pending = result?.refund?.status === 'pending' ? ' (pending — the bank settles it in a few days)' : '';
+  return { tone: 'ok', text: `Refunded ${money(result?.refund?.amount_cents)} to ${order.email} through Stripe${pending}.` };
+}
+
+/** "Child — Class" for each line the admin must withdraw in Clubworx by hand. */
+export const clubworxWithdrawLines = (result) => (result?.clubworx_withdraw ?? [])
+  .map((w) => `${w.child_name} — ${w.class_name}`);
