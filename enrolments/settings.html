@@ -93,6 +93,7 @@
     }
     .text-field:focus { outline: none; border-color: var(--uj); box-shadow: 0 0 0 3px rgba(139, 28, 35, 0.12); }
     .text-field.narrow { width: 6.5rem; font-variant-numeric: tabular-nums; }
+    .text-field.search { width: 16rem; max-width: 100%; }
 
     .btn {
       display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 12px;
@@ -301,21 +302,45 @@
             Clubworx returned more events than this page reads, so the class list may be incomplete. Narrow the term dates and reload.
           </div>
 
-          <div x-show="clubworxClasses.length" class="mt-4 grid sm:grid-cols-2 gap-2">
-            <template x-for="c in clubworxClasses" :key="c.name">
-              <button type="button" class="pick-row" :class="isChosen(c.name) && 'on'" @click="toggleClass(c)">
-                <span>
-                  <span class="block font-semibold text-sm text-neutral-800" x-text="c.name"></span>
-                  <span class="block text-xs text-neutral-500" x-text="sessionText(c.sessions)"></span>
-                </span>
-                <span class="tick"><svg viewBox="0 0 24 24" x-show="isChosen(c.name)"><path d="M5 12l5 5 9-10"/></svg></span>
-              </button>
+          <!-- Laid out like the timetable: by weekday (Monday first), then
+               start time. A class on several days has a row under each; any
+               row ticks the class (vouchers#157). -->
+          <div x-show="clubworxClasses.length" class="mt-4">
+            <div class="flex flex-wrap items-center gap-3">
+              <div class="flex flex-wrap gap-2" role="group" aria-label="Location">
+                <template x-for="loc in locations()" :key="loc">
+                  <button type="button" class="chip" :class="classLocation === loc && 'on'"
+                    :aria-pressed="(classLocation === loc).toString()" @click="classLocation = loc" x-text="loc"></button>
+                </template>
+              </div>
+              <input type="search" class="text-field search" placeholder="Search class name" aria-label="Search class name"
+                x-model="classSearch">
+            </div>
+
+            <div x-show="!classDays().length" class="mt-3 rounded-xl px-4 py-3 text-sm bg-sky-50 text-sky-800 border border-sky-200"
+              x-text="emptyText()"></div>
+
+            <template x-for="day in classDays()" :key="day.weekday">
+              <div class="mt-4">
+                <div class="field-label" x-text="day.weekday"></div>
+                <div class="grid sm:grid-cols-2 gap-2">
+                  <template x-for="s in day.sessions" :key="s.key">
+                    <button type="button" class="pick-row" :class="isChosen(s.class_name) && 'on'" @click="toggleClass(s)">
+                      <span>
+                        <span class="block font-semibold text-sm text-neutral-800" x-text="s.class_name"></span>
+                        <span class="block text-xs text-neutral-500" x-text="slotText(s)"></span>
+                      </span>
+                      <span class="tick"><svg viewBox="0 0 24 24" x-show="isChosen(s.class_name)"><path d="M5 12l5 5 9-10"/></svg></span>
+                    </button>
+                  </template>
+                </div>
+              </div>
             </template>
           </div>
 
           <div class="mt-5 space-y-3">
             <div x-show="!form.classes.length" class="text-sm text-neutral-500">No classes chosen yet.</div>
-            <template x-for="(c, i) in form.classes" :key="c.class_name">
+            <template x-for="c in chosenClasses()" :key="c.class_name">
               <div class="class-card">
                 <div class="flex items-center justify-between gap-3">
                   <div class="font-semibold text-neutral-800" x-text="c.class_name"></div>
@@ -481,7 +506,8 @@
 
     const REQUIRED_LOGIC = ['blankForm', 'termToForm', 'formToPayload', 'toggleChosenClass',
       'exceptionCandidates', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST',
-      'classesReadLabel'];
+      'groupSessionsByWeekday', 'locationChips', 'emptyFilterMessage', 'chosenInTimetableOrder', 'slotLabel',
+      'ALL_LOCATIONS', 'classesReadLabel'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
     // Which date field lives where, and how it reads/writes the form.
@@ -513,6 +539,8 @@
         classesLoading: false,
         classesError: '',
         classesTruncated: false,
+        classLocation: 'All',
+        classSearch: '',
 
         plans: [],
         plansLoading: false,
@@ -649,6 +677,9 @@
           try {
             const res = await this.api(`${BASE}/clubworx/classes?from=${from}&to=${to}`);
             this.clubworxClasses = res.classes;
+            if (!this.locations().includes(this.classLocation)) {
+              this.classLocation = window.enrolmentSettingsLogic.ALL_LOCATIONS;
+            }
             this.classesTruncated = res.truncated === true;
             if (!res.classes.length) this.classesError = 'Clubworx has no classes between those dates.';
           } catch (e) {
@@ -682,6 +713,30 @@
 
         sessionText(sessions) {
           return window.enrolmentSettingsLogic.sessionSummary(sessions);
+        },
+
+        locations() {
+          return window.enrolmentSettingsLogic.locationChips(this.clubworxClasses);
+        },
+
+        classFilters() {
+          return { location: this.classLocation, search: this.classSearch };
+        },
+
+        classDays() {
+          return window.enrolmentSettingsLogic.groupSessionsByWeekday(this.clubworxClasses, this.classFilters());
+        },
+
+        emptyText() {
+          return window.enrolmentSettingsLogic.emptyFilterMessage(this.classFilters());
+        },
+
+        slotText(session) {
+          return window.enrolmentSettingsLogic.slotLabel(session);
+        },
+
+        chosenClasses() {
+          return window.enrolmentSettingsLogic.chosenInTimetableOrder(this.form.classes, this.clubworxClasses);
         },
 
         // ── Plans ─────────────────────────────────────────────────────
