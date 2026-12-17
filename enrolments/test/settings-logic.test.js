@@ -14,6 +14,11 @@ import {
   perthLabel,
   dayLabel,
   PLAN_CHECKLIST,
+  groupSessionsByWeekday,
+  locationChips,
+  emptyFilterMessage,
+  chosenInTimetableOrder,
+  slotLabel,
 } from '../settings-logic.js';
 
 // The settings page (enrolments/settings.html) turns what staff type into the
@@ -201,4 +206,111 @@ test('the plan checklist covers every step from the spec', () => {
   expect(text).toMatch(/expiry date|expire/);
   expect(text).toMatch(/General Gym Entry/);
   expect(text).toMatch(/Term to Term class/);
+});
+
+// The class list as GET /v1/staff/enrolments/clubworx/classes returns it:
+// alphabetical by name, each with its weekly sessions (vouchers#157).
+const CLUBWORX = [
+  {
+    name: 'Punks in the Gym',
+    sessions: [
+      { weekday: 'Tuesday', start_time: '16:00', location_name: 'Squad Space', dates: 10, first_date: '2027-02-02' },
+    ],
+  },
+  {
+    name: 'Stone Monkeys',
+    sessions: [
+      { weekday: 'Monday', start_time: '16:30', location_name: 'Main Wall', dates: 10, first_date: '2027-02-08' },
+      { weekday: 'Saturday', start_time: '09:00', location_name: 'Main Wall', dates: 9, first_date: '2027-02-06' },
+    ],
+  },
+  {
+    name: 'Wombats',
+    sessions: [
+      { weekday: 'Monday', start_time: '16:00', location_name: 'Squad Space', dates: 10, first_date: '2027-02-08' },
+      { weekday: 'Sunday', start_time: '10:00', location_name: 'Squad Space', dates: 9, first_date: '2027-02-07' },
+    ],
+  },
+];
+
+const rowsOf = (days) => days.map((d) => [d.weekday, d.sessions.map((s) => `${s.start_time} ${s.class_name}`)]);
+
+describe('class list grouped by weekday', () => {
+  test('days run Monday first, sessions by start time within each day', () => {
+    expect(rowsOf(groupSessionsByWeekday(CLUBWORX))).toEqual([
+      ['Monday', ['16:00 Wombats', '16:30 Stone Monkeys']],
+      ['Tuesday', ['16:00 Punks in the Gym']],
+      ['Saturday', ['09:00 Stone Monkeys']],
+      ['Sunday', ['10:00 Wombats']],
+    ]);
+  });
+
+  test('a class on several days appears under each, and any of its rows picks the class', () => {
+    const days = groupSessionsByWeekday(CLUBWORX);
+    const stone = days.flatMap((d) => d.sessions).filter((s) => s.class_name === 'Stone Monkeys');
+    expect(stone.map((s) => s.weekday)).toEqual(['Monday', 'Saturday']);
+
+    const picked = toggleChosenClass([], stone[1]);
+    expect(picked.map((c) => c.class_name)).toEqual(['Stone Monkeys']);
+    expect(toggleChosenClass(picked, stone[0])).toEqual([]);
+  });
+
+  test('location chips are All plus each location in the term\'s events, alphabetical', () => {
+    expect(locationChips(CLUBWORX)).toEqual(['All', 'Main Wall', 'Squad Space']);
+    expect(locationChips([])).toEqual(['All']);
+  });
+
+  test('a location chip narrows the list to that location', () => {
+    expect(rowsOf(groupSessionsByWeekday(CLUBWORX, { location: 'Squad Space' }))).toEqual([
+      ['Monday', ['16:00 Wombats']],
+      ['Tuesday', ['16:00 Punks in the Gym']],
+      ['Sunday', ['10:00 Wombats']],
+    ]);
+    expect(groupSessionsByWeekday(CLUBWORX, { location: 'All' })).toEqual(groupSessionsByWeekday(CLUBWORX));
+  });
+
+  test('the search matches part of a class name in any case', () => {
+    expect(rowsOf(groupSessionsByWeekday(CLUBWORX, { search: '  wom ' }))).toEqual([
+      ['Monday', ['16:00 Wombats']],
+      ['Sunday', ['10:00 Wombats']],
+    ]);
+  });
+
+  test('location and search filter together — both must match', () => {
+    expect(rowsOf(groupSessionsByWeekday(CLUBWORX, { location: 'Main Wall', search: 'monkeys' }))).toEqual([
+      ['Monday', ['16:30 Stone Monkeys']],
+      ['Saturday', ['09:00 Stone Monkeys']],
+    ]);
+    expect(groupSessionsByWeekday(CLUBWORX, { location: 'Main Wall', search: 'wombats' })).toEqual([]);
+  });
+
+  test('when the filters hide everything, the message names the filters', () => {
+    expect(emptyFilterMessage({ location: 'Main Wall', search: 'wombats' }))
+      .toBe('No classes at Main Wall match "wombats". Clear the search or choose All.');
+    expect(emptyFilterMessage({ location: 'All', search: 'zzz' }))
+      .toBe('No classes match "zzz". Clear the search to see them all.');
+    expect(emptyFilterMessage({ location: 'Main Wall', search: '' }))
+      .toBe('No classes at Main Wall. Choose All to see them all.');
+  });
+
+  test('chosen class cards are in timetable order: first weekday, then start time', () => {
+    const chosen = ['Wombats', 'Punks in the Gym', 'Stone Monkeys']
+      .reduce((acc, name) => toggleChosenClass(acc, { name }), []);
+    expect(chosenInTimetableOrder(chosen, CLUBWORX).map((c) => c.class_name))
+      .toEqual(['Wombats', 'Stone Monkeys', 'Punks in the Gym']);
+  });
+
+  test('chosen classes not in the loaded list keep their order, after the rest', () => {
+    const chosen = ['Team', 'Punks in the Gym', 'Alpha', 'Wombats']
+      .reduce((acc, name) => toggleChosenClass(acc, { name }), []);
+    expect(chosenInTimetableOrder(chosen, CLUBWORX).map((c) => c.class_name))
+      .toEqual(['Wombats', 'Punks in the Gym', 'Team', 'Alpha']);
+    expect(chosenInTimetableOrder(chosen, []).map((c) => c.class_name))
+      .toEqual(['Team', 'Punks in the Gym', 'Alpha', 'Wombats']);
+  });
+
+  test('a session row reads as its start time and location', () => {
+    expect(slotLabel({ weekday: 'Monday', start_time: '16:00', location_name: 'Squad Space' })).toBe('4:00 pm · Squad Space');
+    expect(slotLabel({ weekday: 'Saturday', start_time: '09:00', location_name: null })).toBe('9:00 am');
+  });
 });
