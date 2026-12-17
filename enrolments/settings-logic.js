@@ -129,6 +129,7 @@ export function blankForm() {
     public: { date: '', time: '08:00' },
     closes: { date: '', time: '21:00' },
     hold_minutes: String(HOLD_MINUTES_DEFAULT),
+    mid_term_online: false,
     waiver_url: '',
     confirmation_email_copy: '',
     plan_one_id: '',
@@ -159,6 +160,7 @@ export function termToForm(term) {
     public: splitLocal(term.public_opens_at),
     closes: splitLocal(term.enrolment_closes_at),
     hold_minutes: String(term.hold_minutes ?? HOLD_MINUTES_DEFAULT),
+    mid_term_online: term.mid_term_online === true,
     waiver_url: term.waiver_url ?? '',
     confirmation_email_copy: term.confirmation_email_copy ?? '',
     plan_one_id: term.plan_one?.id ?? '',
@@ -240,6 +242,7 @@ export function formToPayload(form) {
       term_ends_on: form.term_ends_on,
       ...times,
       hold_minutes: hold,
+      mid_term_online: form.mid_term_online === true,
       waiver_url: blankToNull(form.waiver_url),
       confirmation_email_copy: blankToNull(form.confirmation_email_copy),
       plan_one_id: blankToNull(form.plan_one_id),
@@ -444,4 +447,14 @@ export function classesReadLabel(savedTerm) {
   if (Number.isNaN(t)) return 'Classes not read from Clubworx yet — save the term to read them.';
   const local = new Date(t + PERTH_OFFSET_MS).toISOString().slice(0, 16);
   return `Classes read from Clubworx: ${perthLabel(local)}`;
+}
+
+/**
+ * The price note beside the "Mid-term enrolment online" tick (vouchers#159).
+ * The Worker owns the price rule and its note (enrolment-price.js) and serves
+ * it with each term and with the term list; the page never words it itself.
+ * `savedTerm` is the open term or null; `listNote` the term list's `price_note`.
+ */
+export function priceNote(savedTerm, listNote) {
+  return savedTerm?.price_note ?? listNote ?? null;
 }

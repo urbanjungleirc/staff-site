@@ -117,6 +117,7 @@ describe('form ↔ term', () => {
       public_opens_at: '2027-01-19T08:00',
       enrolment_closes_at: '2027-02-09T21:00',
       hold_minutes: 30,
+      mid_term_online: false,
       waiver_url: 'https://urbanjungleirc.com/waiver',
       confirmation_email_copy: 'See you on the wall!',
       plan_one_id: '41',
