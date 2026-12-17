@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=3';
+    import * as logic from './settings-logic.js?v=4';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     window.enrolmentSettingsLogic = logic;
@@ -474,6 +474,20 @@
               <p class="text-xs text-neutral-500 mt-1">Sent in the confirmation to families new to Urban Jungle.</p>
             </div>
           </div>
+          <!-- Mid-term enrolment online (vouchers#159). The note is the Worker's own, served with the term. -->
+          <div class="mt-5">
+            <button type="button" class="chip" :class="form.mid_term_online && 'on'"
+              :aria-pressed="(form.mid_term_online === true).toString()"
+              @click="form.mid_term_online = !form.mid_term_online">
+              <span class="tick" :class="form.mid_term_online && 'on'"><svg viewBox="0 0 24 24" x-show="form.mid_term_online"><path d="M5 12l5 5 9-10"/></svg></span>
+              Mid-term enrolment online
+            </button>
+            <p class="text-xs text-neutral-500 mt-1"
+              x-text="form.mid_term_online
+                ? 'Families can join online after the term starts, while a session at least an hour ahead remains. They are booked into every session left.'
+                : 'Off: a class closes online an hour before its first session of the term.'"></p>
+            <p class="text-xs text-sky-700 mt-1" x-show="priceNote()" x-text="'Price when joining mid-term: ' + priceNote()"></p>
+          </div>
           <div class="mt-5">
             <span class="field-label">Confirmation email wording</span>
             <textarea rows="5" class="text-field" x-model="form.confirmation_email_copy"
@@ -507,7 +521,7 @@
     const REQUIRED_LOGIC = ['blankForm', 'termToForm', 'formToPayload', 'toggleChosenClass',
       'exceptionCandidates', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST',
       'groupSessionsByWeekday', 'locationChips', 'emptyFilterMessage', 'chosenInTimetableOrder', 'slotLabel',
-      'ALL_LOCATIONS', 'classesReadLabel'];
+      'ALL_LOCATIONS', 'classesReadLabel', 'priceNote'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
     // Which date field lives where, and how it reads/writes the form.
@@ -534,6 +548,7 @@
         terms: [],
         savedTerm: null,
         form: null,
+        listPriceNote: null, // the Worker's price note, sent with the term list (vouchers#159)
 
         clubworxClasses: [],
         classesLoading: false,
@@ -599,8 +614,9 @@
           }
 
           try {
-            const { terms } = await this.api(`${BASE}/terms`);
+            const { terms, price_note: listPriceNote } = await this.api(`${BASE}/terms`);
             this.terms = terms;
+            this.listPriceNote = listPriceNote ?? null;
             // Open the newest term; a new one is one click away.
             if (terms.length) this.useTerm(terms[0]);
           } catch (e) {
@@ -617,6 +633,10 @@
           this.formErrors = [];
           this.saveError = '';
           this.saved = '';
+        },
+
+        priceNote() {
+          return window.enrolmentSettingsLogic.priceNote(this.savedTerm, this.listPriceNote);
         },
 
         newTerm() {
