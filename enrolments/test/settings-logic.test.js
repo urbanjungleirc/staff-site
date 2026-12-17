@@ -49,7 +49,11 @@ const SAVED = {
     {
       id: 'c2', class_name: 'Team', location_name: null, term_price_cents: 48000,
       second_session_price_cents: null, two_session: true, second_session_classes: [],
-      partner: { class_name: 'Punks in the Gym', weekday: 'Thursday', start_time: '16:00', location_name: 'Squad Space' },
+      pairs: [{
+        id: 'p1',
+        main: { class_name: 'Team', weekday: 'Tuesday', start_time: '17:30', location_name: 'Main' },
+        partner: { class_name: 'Punks in the Gym', weekday: 'Thursday', start_time: '16:00', location_name: 'Squad Space' },
+      }],
     },
   ],
 };
@@ -129,14 +133,18 @@ describe('form ↔ term', () => {
           invitation_only: false, non_refundable_fee_cents: 5000,
           class_name: 'Stone Monkeys', location_name: null, term_price_cents: 25000,
           second_session_price_cents: 15050, two_session: false, second_session_classes: ['Team'],
-          partner: null,
+          pairs: [],
         },
         {
           id: 'c2', display_name: 'Team', ages: null, description: null, sort_order: 0,
           invitation_only: false, non_refundable_fee_cents: 5000,
           class_name: 'Team', location_name: null, term_price_cents: 48000,
           second_session_price_cents: null, two_session: true, second_session_classes: [],
-          partner: { class_name: 'Punks in the Gym', weekday: 'Thursday', start_time: '16:00', location_name: 'Squad Space' },
+          pairs: [{
+            id: 'p1',
+            main: { class_name: 'Team', weekday: 'Tuesday', start_time: '17:30', location_name: 'Main' },
+            partner: { class_name: 'Punks in the Gym', weekday: 'Thursday', start_time: '16:00', location_name: 'Squad Space' },
+          }],
         },
       ],
     });
@@ -184,7 +192,7 @@ describe('choosing classes', () => {
       id: null, key: expect.any(String), display_name: 'Wombats', ages: '', description: '', sort_order: '',
       invitation_only: false, fee: '50.00',
       class_name: 'Wombats', location_name: null, term_price: '', second_session_price: '',
-      two_session: false, second_session_classes: [], partner: null,
+      two_session: false, second_session_classes: [], pairs: [],
     }]);
     expect(toggleChosenClass(added, wombats.name)).toEqual([]);
   });

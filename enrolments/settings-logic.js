@@ -157,7 +157,10 @@ const classToForm = (c) => ({
   second_session_price: centsToDollars(c.second_session_price_cents),
   two_session: c.two_session === true,
   second_session_classes: [...(c.second_session_classes ?? [])],
-  partner: c.partner ? { ...c.partner } : null,
+  // A two-day option's pairs (vouchers#171), each with its saved id.
+  pairs: (c.pairs ?? []).map((p) => ({
+    id: p.id ?? null, key: p.id ?? nextPairKey(), main: p.main ? { ...p.main } : null, partner: p.partner ? { ...p.partner } : null,
+  })),
 });
 
 /** A saved term (Worker shape) → the form. */
@@ -226,8 +229,13 @@ export function formToPayload(form) {
       second = dollarsToCents(c.second_session_price);
       if (second === null) errors.push(`${label}: the second-session price is not an amount in dollars.`);
     }
-    if (c.two_session && !c.partner) {
-      errors.push(`${label}: choose its partner session — a two-session class needs one.`);
+    const pairs = c.two_session ? (c.pairs ?? []) : [];
+    if (c.two_session && pairs.length === 0) {
+      errors.push(`${label}: add at least one pair of sessions — an option sold two days a week needs one.`);
+    }
+    if (pairs.some((p) => !p.main || !p.partner)) errors.push(`${label}: choose both sessions of each pair.`);
+    if (pairs.some((p) => p.main && p.partner && groupKey(p.main) === groupKey(p.partner))) {
+      errors.push(`${label}: a pair’s two sessions are the same session — choose two different days or times.`);
     }
     const feeText = String(c.fee ?? '').trim();
     const fee = feeText === '' ? 5000 : dollarsToCents(feeText);
@@ -250,7 +258,7 @@ export function formToPayload(form) {
       second_session_price_cents: second,
       two_session: c.two_session === true,
       second_session_classes: c.two_session ? [] : [...c.second_session_classes],
-      partner: c.two_session && c.partner ? { ...c.partner } : null,
+      pairs: pairs.map((p) => ({ ...(p.id ? { id: p.id } : {}), main: { ...p.main }, partner: { ...p.partner } })),
     };
   });
 
@@ -324,8 +332,16 @@ function newOption(className, displayName) {
     second_session_price: '',
     two_session: false,
     second_session_classes: [],
-    partner: null,
+    pairs: [],
   };
+}
+
+let pairSeq = 0;
+const nextPairKey = () => `pair-${(pairSeq += 1)}`;
+
+/** A new pair for a two-day option (vouchers#171), neither session chosen yet; `key` tells unsaved pairs apart. */
+export function newPair() {
+  return { id: null, key: nextPairKey(), main: null, partner: null };
 }
 
 /** A card's stable key: the option's id, or the key it was given when added. */
@@ -383,7 +399,7 @@ export function groupSessionsByWeekday(classes, { location = null, search = '' }
     for (const s of c.sessions ?? []) {
       if (location && (s.location_name ?? null) !== location) continue;
       const row = { ...s, class_name: c.name, location_name: s.location_name ?? null };
-      rows.push({ ...row, key: partnerKey(partnerFromRow(row)) });
+      rows.push({ ...row, key: groupKey(groupFromRow(row)) });
     }
   }
   rows.sort((a, b) => bySlot(a, b)
@@ -450,7 +466,7 @@ export function chosenInTimetableOrder(chosen, classes) {
 /**
  * The class list to lay out: what was just read from Clubworx, or — when this
  * page has not read it — the saved term's session groups (`saved_classes`,
- * same shape, from the Worker), so cards and the partner picker still follow
+ * same shape, from the Worker), so cards and the pair pickers still follow
  * the timetable.
  */
 export function classesForLayout(clubworxClasses, savedTerm) {
@@ -458,10 +474,10 @@ export function classesForLayout(clubworxClasses, savedTerm) {
   return savedTerm?.saved_classes ?? [];
 }
 
-// ── Partner session of a two-session class (vouchers#160) ────────────────
+// ── Pairs of a two-day option (vouchers#171) ─────────────────────────────
 
-/** A row of groupSessionsByWeekday → the partner the Worker stores. */
-export function partnerFromRow(row) {
+/** A row of groupSessionsByWeekday → a session group as the Worker stores it. */
+export function groupFromRow(row) {
   return {
     class_name: row.class_name,
     weekday: row.weekday,
@@ -470,30 +486,57 @@ export function partnerFromRow(row) {
   };
 }
 
-/** A session group's id in the grouped list (a row's `key`, and a partner's); '' for none. */
-export function partnerKey(partner) {
-  if (!partner) return '';
-  return `${partner.class_name}|${partner.weekday}|${partner.start_time}|${partner.location_name ?? ''}`;
+/** A session group's id in the grouped list (a row's `key`, and a pair group's); '' for none. */
+export function groupKey(group) {
+  if (!group) return '';
+  return `${group.class_name}|${group.weekday}|${group.start_time}|${group.location_name ?? ''}`;
 }
 
 /** "Punks in the Gym · Thursday 4:00 pm · Squad Space" */
-export function partnerLabel(partner) {
-  if (!partner) return 'Choose the partner session';
-  return [partner.class_name, `${partner.weekday} ${clock(partner.start_time)}`, partner.location_name]
+export function groupLabel(group) {
+  if (!group) return 'Choose a session';
+  return [group.class_name, `${group.weekday} ${clock(group.start_time)}`, group.location_name]
     .filter(Boolean).join(' · ');
 }
 
+/** The loaded session group a pair group names, or undefined. */
+function findGroup(group, classes) {
+  const c = (classes ?? []).find((x) => x.name === group.class_name);
+  return (c?.sessions ?? []).find((s) => groupKey(groupFromRow({ ...s, class_name: c.name })) === groupKey(group));
+}
+
 /**
- * What is wrong with a class's partner, in words, or null. Checked against the
- * loaded class list only when there is one (the Worker re-checks on save).
+ * What is wrong with a pair, in words, or null. Checked against the loaded
+ * class list only when there is one (the Worker re-checks on save).
  */
-export function partnerProblem(chosenClass, classes) {
-  if (!chosenClass?.two_session) return null;
-  if (!chosenClass.partner) return 'Choose the partner session — this class can’t be saved without one.';
+export function pairProblem(pair, classes) {
+  if (!pair?.main || !pair?.partner) return 'Choose both sessions of this pair.';
+  if (groupKey(pair.main) === groupKey(pair.partner)) return 'Choose two different sessions — these are the same.';
   if (!classes?.length) return null;
-  const key = partnerKey(chosenClass.partner);
-  const found = groupSessionsByWeekday(classes).some((day) => day.sessions.some((s) => s.key === key));
-  return found ? null : `${partnerLabel(chosenClass.partner)} is not in the sessions read for this term — choose another.`;
+  const missing = [pair.main, pair.partner].find((g) => !findGroup(g, classes));
+  return missing ? `${groupLabel(missing)} is not in the sessions read for this term — choose another.` : null;
+}
+
+/**
+ * A pair's session count and first date for both days, e.g. "Mon 4:00 pm — 9
+ * sessions from 7 Jun · Wed 4:00 pm — 10 sessions from 2 Jun", and `differ`
+ * when the two counts differ (a public holiday or the term's start day leaves
+ * one day short). Null until both groups are chosen and found in `classes`.
+ */
+export function pairCounts(pair, classes) {
+  if (!pair?.main || !pair?.partner) return null;
+  const found = [pair.main, pair.partner].map((g) => findGroup(g, classes));
+  if (found.some((f) => !f)) return null;
+  const part = (g, f) => {
+    const from = isRealDay(f.first_date)
+      ? ` from ${Number(f.first_date.slice(8))} ${MONTHS[Number(f.first_date.slice(5, 7)) - 1].slice(0, 3)}`
+      : '';
+    return `${String(g.weekday).slice(0, 3)} ${clock(g.start_time)} — ${f.dates} session${f.dates === 1 ? '' : 's'}${from}`;
+  };
+  return {
+    text: `${part(pair.main, found[0])} · ${part(pair.partner, found[1])}`,
+    differ: found[0].dates !== found[1].dates,
+  };
 }
 
 /** Classes that may be offered as another class's second-session exception. */
@@ -531,7 +574,11 @@ export function classesReadLabel(savedTerm) {
 export function lateStartWarning(form, savedClasses) {
   const plans = form?.plans_start_on;
   if (!isRealDay(plans)) return null;
-  const chosen = new Set((form.classes ?? []).map((c) => c.class_name));
+  // The options' classes, and the classes of their pairs' sessions (vouchers#171).
+  const chosen = new Set((form.classes ?? []).flatMap((c) => [
+    c.class_name,
+    ...(c.two_session ? (c.pairs ?? []).flatMap((p) => [p.main?.class_name, p.partner?.class_name]) : []),
+  ].filter(Boolean)));
   const firsts = (savedClasses ?? [])
     .filter((c) => chosen.has(c.name))
     .flatMap((c) => (c.sessions ?? []).map((s) => s.first_date))

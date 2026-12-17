@@ -31,13 +31,17 @@ const SAVED = {
       id: PUNKS_ID, class_name: SHARED, display_name: 'Punks', ages: '12–17 years', description: 'One day a week.',
       sort_order: 3, invitation_only: false, non_refundable_fee_cents: 5000, location_name: null,
       term_price_cents: 39500, second_session_price_cents: 10000, two_session: false, second_session_classes: [],
-      partner: null,
+      pairs: [],
     },
     {
       id: TEAM_ID, class_name: SHARED, display_name: 'Team', ages: '12–17 years', description: 'Two days a week.',
       sort_order: 4, invitation_only: true, non_refundable_fee_cents: 7550, location_name: null,
       term_price_cents: 53000, second_session_price_cents: null, two_session: true, second_session_classes: [],
-      partner: { class_name: SHARED, weekday: 'Wednesday', start_time: '17:00', location_name: null },
+      pairs: [{
+        id: 'p1',
+        main: { class_name: SHARED, weekday: 'Monday', start_time: '17:00', location_name: null },
+        partner: { class_name: SHARED, weekday: 'Wednesday', start_time: '17:00', location_name: null },
+      }],
     },
   ],
 };
