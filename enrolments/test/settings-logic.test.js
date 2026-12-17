@@ -49,6 +49,7 @@ const SAVED = {
     {
       id: 'c2', class_name: 'Team', location_name: null, term_price_cents: 48000,
       second_session_price_cents: null, two_session: true, second_session_classes: [],
+      partner: { class_name: 'Punks in the Gym', weekday: 'Thursday', start_time: '16:00', location_name: 'Squad Space' },
     },
   ],
 };
@@ -125,10 +126,12 @@ describe('form ↔ term', () => {
         {
           class_name: 'Stone Monkeys', location_name: null, term_price_cents: 25000,
           second_session_price_cents: 15050, two_session: false, second_session_classes: ['Team'],
+          partner: null,
         },
         {
           class_name: 'Team', location_name: null, term_price_cents: 48000,
           second_session_price_cents: null, two_session: true, second_session_classes: [],
+          partner: { class_name: 'Punks in the Gym', weekday: 'Thursday', start_time: '16:00', location_name: 'Squad Space' },
         },
       ],
     });
@@ -174,7 +177,7 @@ describe('choosing classes', () => {
     const added = toggleChosenClass([], wombats);
     expect(added).toEqual([{
       class_name: 'Wombats', location_name: null, term_price: '', second_session_price: '',
-      two_session: false, second_session_classes: [],
+      two_session: false, second_session_classes: [], partner: null,
     }]);
     expect(toggleChosenClass(added, wombats)).toEqual([]);
   });

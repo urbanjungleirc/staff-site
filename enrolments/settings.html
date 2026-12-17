@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=3';
+    import * as logic from './settings-logic.js?v=4';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     window.enrolmentSettingsLogic = logic;
@@ -357,8 +357,37 @@
                   </div>
                   <button type="button" class="chip" :class="c.two_session && 'on'" @click="c.two_session = !c.two_session">
                     <span class="tick" :class="c.two_session && 'on'"><svg viewBox="0 0 24 24" x-show="c.two_session"><path d="M5 12l5 5 9-10"/></svg></span>
-                    Two-session class (both weekly sessions, one price)
+                    Two-session class (main session + a partner session, one price)
                   </button>
+                </div>
+                <!-- A two-session class's required partner session (vouchers#160): one
+                     session group, picked from the term's sessions laid out as above. -->
+                <div class="mt-3 sm:w-96" x-show="c.two_session">
+                  <span class="field-label">Partner session (booked with every enrolment)</span>
+                  <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                    <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
+                      <span x-text="partnerText(c)"></span>
+                      <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <div x-show="open" x-transition.origin.top x-cloak class="combo-menu">
+                      <div x-show="!partnerDays().length" class="px-3 py-2 text-sm text-sky-800">
+                        Load classes from Clubworx to choose a partner session.
+                      </div>
+                      <template x-for="day in partnerDays()" :key="day.weekday">
+                        <div>
+                          <div class="field-label px-3 pt-2" x-text="day.weekday"></div>
+                          <template x-for="s in day.sessions" :key="s.key">
+                            <button type="button" role="option" class="combo-option" :class="partnerKeyOf(c) === s.key && 'active'"
+                              @click="choosePartner(c, s); open = false">
+                              <span x-text="s.class_name"></span>
+                              <span class="text-xs text-neutral-400" x-text="slotText(s)"></span>
+                            </button>
+                          </template>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+                  <p x-show="partnerIssue(c)" class="text-xs mt-1 text-amber-700" x-text="partnerIssue(c)"></p>
                 </div>
                 <div class="mt-3" x-show="!c.two_session && candidates(c.class_name).length">
                   <span class="field-label">Also allowed as a second session</span>
@@ -507,7 +536,8 @@
     const REQUIRED_LOGIC = ['blankForm', 'termToForm', 'formToPayload', 'toggleChosenClass',
       'exceptionCandidates', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST',
       'groupSessionsByWeekday', 'locationChips', 'emptyFilterMessage', 'chosenInTimetableOrder', 'slotLabel',
-      'ALL_LOCATIONS', 'classesReadLabel'];
+      'ALL_LOCATIONS', 'classesReadLabel', 'classesForLayout', 'partnerFromRow', 'partnerKey', 'partnerLabel',
+      'partnerProblem'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
     // Which date field lives where, and how it reads/writes the form.
@@ -601,8 +631,9 @@
           try {
             const { terms } = await this.api(`${BASE}/terms`);
             this.terms = terms;
-            // Open the newest term; a new one is one click away.
-            if (terms.length) this.useTerm(terms[0]);
+            // Open the newest term (read alone, so it carries its saved session
+            // groups for the cards' order and the partner picker); a new one is one click away.
+            if (terms.length) await this.openTerm(terms[0].id);
           } catch (e) {
             this.loadError = `Could not load the terms — ${e.message}`;
           } finally {
@@ -735,8 +766,34 @@
           return window.enrolmentSettingsLogic.slotLabel(session);
         },
 
+        // What was read from Clubworx on this page, else the saved term's session groups.
+        layoutClasses() {
+          return window.enrolmentSettingsLogic.classesForLayout(this.clubworxClasses, this.savedTerm);
+        },
+
         chosenClasses() {
-          return window.enrolmentSettingsLogic.chosenInTimetableOrder(this.form.classes, this.clubworxClasses);
+          return window.enrolmentSettingsLogic.chosenInTimetableOrder(this.form.classes, this.layoutClasses());
+        },
+
+        // ── Partner session of a two-session class (vouchers#160) ─────
+        partnerDays() {
+          return window.enrolmentSettingsLogic.groupSessionsByWeekday(this.layoutClasses());
+        },
+
+        partnerText(c) {
+          return window.enrolmentSettingsLogic.partnerLabel(c.partner);
+        },
+
+        partnerKeyOf(c) {
+          return window.enrolmentSettingsLogic.partnerKey(c.partner);
+        },
+
+        choosePartner(c, row) {
+          c.partner = window.enrolmentSettingsLogic.partnerFromRow(row);
+        },
+
+        partnerIssue(c) {
+          return window.enrolmentSettingsLogic.partnerProblem(c, this.layoutClasses());
         },
 
         // ── Plans ─────────────────────────────────────────────────────
