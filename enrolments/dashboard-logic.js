@@ -168,7 +168,11 @@ const amountText = (cents) => (cents / 100).toFixed(2);
 
 /** The typed confirmation: the exact amount plus a reason for the audit log. */
 export function refundCheck({ typed, reason }, order) {
-  const want = amountText(refundAmountCents(order));
+  return typedAmountCheck({ typed, reason }, refundAmountCents(order));
+}
+
+function typedAmountCheck({ typed, reason }, cents) {
+  const want = amountText(cents);
   const cleaned = String(typed ?? '').trim().replace(/^\$/, '');
   const asNumber = cleaned === '' ? NaN : Number(cleaned);
   if (!Number.isFinite(asNumber) || asNumber.toFixed(2) !== want) {
@@ -188,6 +192,50 @@ export function refundResultText(order, result) {
   return { tone: 'ok', text: `Refunded ${money(result?.refund?.amount_cents)} to ${order.email} through Stripe${pending}.` };
 }
 
-/** "Child — Class" for each line the admin must withdraw in Clubworx by hand. */
+/**
+ * "Child — Class" for each line the admin must withdraw in Clubworx by hand; a
+ * line refund (vouchers#174) adds the weekly sessions to cancel.
+ */
 export const clubworxWithdrawLines = (result) => (result?.clubworx_withdraw ?? [])
-  .map((w) => `${w.child_name} — ${w.class_name}`);
+  .map((w) => {
+    const slots = sessionsText(w.sessions);
+    return `${w.child_name} — ${w.class_name}${slots ? ` (${slots})` : ''}`;
+  });
+
+// ── One line's refund, keeping its non-refundable fee (vouchers#174) ──────
+// The Worker computes the amount (GET …/enrolments/:id/refund, the preview) and
+// re-checks REFUND_ALLOWED_EMAILS; the page only shows it and asks for it typed.
+
+const LINE_REFUNDABLE = new Set(['paid', 'fulfilled', 'needs_follow_up']);
+
+export const canRefundLine = (enrolment, order, me) => canRefund(order, me) && LINE_REFUNDABLE.has(enrolment?.status);
+
+/** The confirm box's sentence, from the Worker's preview. */
+export function lineRefundSummary(preview, order) {
+  if (!(preview?.amount_cents > 0)) {
+    return `Nothing to refund for ${preview?.child_name}: the ${money(preview?.fee_cents)} non-refundable fee covers the whole price. The line is only marked refunded.`;
+  }
+  return `Refund ${money(preview.amount_cents)} to ${order.email} for ${preview.child_name} `
+    + `(${preview.option_name}, ${money(preview.price_cents)} less the ${money(preview.fee_cents)} non-refundable fee) through Stripe.`;
+}
+
+/** The typed confirmation for a line: the preview's exact amount plus a reason. */
+export function lineRefundCheck({ typed, reason }, preview) {
+  if (!Number.isInteger(preview?.amount_cents)) return { ok: false, problem: 'Still working out the amount…' };
+  return typedAmountCheck({ typed, reason }, preview.amount_cents);
+}
+
+export function lineRefundResultText(enrolment, order, result) {
+  if (result?.already_refunded) {
+    return { tone: 'info', text: `${enrolment.child_name} was already refunded. Nothing more was sent to Stripe.` };
+  }
+  const refund = result?.refund ?? {};
+  if (!(refund.amount_cents > 0)) {
+    return { tone: 'ok', text: `${enrolment.child_name} is marked refunded. Nothing went to Stripe: the ${money(refund.fee_kept_cents)} fee covers the whole price.` };
+  }
+  const pending = refund.status === 'pending' ? ' (pending — the bank settles it in a few days)' : '';
+  return {
+    tone: 'ok',
+    text: `Refunded ${money(refund.amount_cents)} to ${order.email} for ${enrolment.child_name} through Stripe (${money(refund.fee_kept_cents)} fee kept)${pending}.`,
+  };
+}
