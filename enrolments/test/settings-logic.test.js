@@ -9,7 +9,6 @@ import {
   termToForm,
   formToPayload,
   toggleChosenClass,
-  exceptionCandidates,
   sessionSummary,
   perthLabel,
   dayLabel,
@@ -44,12 +43,20 @@ const SAVED = {
   classes: [
     {
       id: 'c1', class_name: 'Stone Monkeys', location_name: null, term_price_cents: 25000,
-      second_session_price_cents: 15050, two_session: false, second_session_classes: ['Team'],
+      two_session: false,
+      // A named add-on (vouchers#172).
+      addons: [{
+        id: 'a1', display_name: 'Team Development', class_name: 'Punks in the Gym', weekdays: ['Friday'],
+        price_cents: 15050, invitation_only: true, non_refundable_fee_cents: 5000,
+      }],
     },
     {
-      id: 'c2', class_name: 'Team', location_name: null, term_price_cents: 48000,
-      second_session_price_cents: null, two_session: true, second_session_classes: [],
-      partner: { class_name: 'Punks in the Gym', weekday: 'Thursday', start_time: '16:00', location_name: 'Squad Space' },
+      id: 'c2', class_name: 'Team', location_name: null, term_price_cents: 48000, two_session: true,
+      pairs: [{
+        id: 'p1',
+        main: { class_name: 'Team', weekday: 'Tuesday', start_time: '17:30', location_name: 'Main' },
+        partner: { class_name: 'Punks in the Gym', weekday: 'Thursday', start_time: '16:00', location_name: 'Squad Space' },
+      }],
     },
   ],
 };
@@ -105,7 +112,7 @@ describe('form ↔ term', () => {
     expect(form.priority.date).toBe('2027-01-12');
     expect(form.priority.time).toBe('08:00');
     expect(form.classes[0].term_price).toBe('250.00');
-    expect(form.classes[0].second_session_price).toBe('150.50');
+    expect(form.classes[0].addons[0].price).toBe('150.50');
 
     const out = formToPayload(form);
     expect(out.errors).toEqual([]);
@@ -123,16 +130,28 @@ describe('form ↔ term', () => {
       plan_one_id: '41',
       plan_two_id: '42',
       plans_start_on: '2027-01-19',
+      another_day_price_cents: null,
       classes: [
         {
-          class_name: 'Stone Monkeys', location_name: null, term_price_cents: 25000,
-          second_session_price_cents: 15050, two_session: false, second_session_classes: ['Team'],
-          partner: null,
+          id: 'c1', display_name: 'Stone Monkeys', ages: null, description: null, sort_order: 0,
+          invitation_only: false, non_refundable_fee_cents: 5000,
+          class_name: 'Stone Monkeys', location_name: null, term_price_cents: 25000, two_session: false,
+          pairs: [],
+          addons: [{
+            id: 'a1', display_name: 'Team Development', class_name: 'Punks in the Gym', weekdays: ['Friday'],
+            price_cents: 15050, invitation_only: true, non_refundable_fee_cents: 5000,
+          }],
         },
         {
-          class_name: 'Team', location_name: null, term_price_cents: 48000,
-          second_session_price_cents: null, two_session: true, second_session_classes: [],
-          partner: { class_name: 'Punks in the Gym', weekday: 'Thursday', start_time: '16:00', location_name: 'Squad Space' },
+          id: 'c2', display_name: 'Team', ages: null, description: null, sort_order: 0,
+          invitation_only: false, non_refundable_fee_cents: 5000,
+          class_name: 'Team', location_name: null, term_price_cents: 48000, two_session: true,
+          addons: [],
+          pairs: [{
+            id: 'p1',
+            main: { class_name: 'Team', weekday: 'Tuesday', start_time: '17:30', location_name: 'Main' },
+            partner: { class_name: 'Punks in the Gym', weekday: 'Thursday', start_time: '16:00', location_name: 'Squad Space' },
+          }],
         },
       ],
     });
@@ -161,14 +180,6 @@ describe('form ↔ term', () => {
     expect(payload).toBeNull();
     expect(errors).toEqual(['Add the waiver link — families new to Urban Jungle are sent it to sign the waiver.']);
   });
-
-  test('a two-session class sends no second-session price or exceptions', () => {
-    const form = termToForm(SAVED);
-    form.classes[1].second_session_price = '99';
-    form.classes[1].second_session_classes = ['Stone Monkeys'];
-    const { payload } = formToPayload(form);
-    expect(payload.classes[1]).toMatchObject({ second_session_price_cents: null, second_session_classes: [] });
-  });
 });
 
 describe('choosing classes', () => {
@@ -177,22 +188,11 @@ describe('choosing classes', () => {
   test('toggling a Clubworx class adds it with blank prices, and toggling again removes it', () => {
     const added = toggleChosenClass([], wombats.name);
     expect(added).toEqual([{
-      class_name: 'Wombats', location_name: null, term_price: '', second_session_price: '',
-      two_session: false, second_session_classes: [], partner: null,
+      id: null, key: expect.any(String), display_name: 'Wombats', ages: '', description: '', sort_order: '',
+      invitation_only: false, fee: '50.00',
+      class_name: 'Wombats', location_name: null, term_price: '', two_session: false, pairs: [], addons: [],
     }]);
     expect(toggleChosenClass(added, wombats.name)).toEqual([]);
-  });
-
-  test('removing a class also removes it from the other classes\' exceptions', () => {
-    const chosen = termToForm(SAVED).classes;
-    const out = toggleChosenClass(chosen, 'Team');
-    expect(out.map((c) => c.class_name)).toEqual(['Stone Monkeys']);
-    expect(out[0].second_session_classes).toEqual([]);
-  });
-
-  test('exception candidates are the other chosen classes', () => {
-    const chosen = termToForm(SAVED).classes;
-    expect(exceptionCandidates(chosen, 'Stone Monkeys')).toEqual(['Team']);
   });
 
   test('sessions read as short day and time', () => {

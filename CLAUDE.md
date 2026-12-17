@@ -387,9 +387,10 @@ enrolments/              - term-class enrolments, staff side (spec vouchers#143)
                           index.html is the dashboard (every order and enrolment of
                           a term; search, status filters, CSV; Retry, Mark done
                           (fixed by hand), resend confirmation, waiver received,
-                          mark reviewed, admin-only refund), settings.html sets up a
-                          term (windows, hold length, waiver link, classes and
-                          prices, the two $0 Clubworx plans), students.html keeps
+                          mark reviewed, admin-only order and line refunds), settings.html sets up a
+                          term (windows, hold length, waiver link, enrolment
+                          options, pairs and add-ons with their prices, the two
+                          $0 Clubworx plans), students.html keeps
                           the current-student list (import from Clubworx, manual
                           rows). All data from the payments Worker
                           (/v1/staff/enrolments/...) via the payments proxy. Own
@@ -398,7 +399,12 @@ enrolments/dashboard-logic.js - the dashboard's decisions, pure and unit tested:
                           badges and their tone, attention notes, which actions
                           show (Retry / Mark done only on needs_follow_up, refund
                           only for can_refund + a paid order), the typed refund
-                          confirmation, and the result texts.
+                          confirmation, and the result texts. Also one child's
+                          line refund (vouchers#174): the confirm sentence from
+                          the Worker's preview (the whole line's total, its
+                          add-on named, the non-refundable fee kept), the typed
+                          amount check, the result text, and the Clubworx
+                          withdrawals to do by hand (add-on sessions included).
 enrolments/date-picker.js - the house date picker's state and actions, spread into
                           the settings and students components (each page says
                           where its days live); unit tested. Its look, with the
@@ -408,8 +414,16 @@ enrolments/settings-logic.js - term form <-> Worker body, pure and unit tested: 
                           date and HH:MM Perth time for each of the three windows
                           (the Worker checks their order), hold length 30+
                           (Stripe's floor), a required waiver link, dollars to
-                          cents, and the class list with its second-session
-                          exceptions.
+                          cents, and the term's enrolment options (spec
+                          vouchers#166: display name, ages, description, sort
+                          order, invitation only, non-refundable fee, price),
+                          a two-day option's pairs of session groups, the
+                          term-wide "another day" price and each option's named
+                          add-ons; the late-start warning ("Plans start on"
+                          after the first class: sessions read on the page,
+                          else saved, else the first day of term); and a new
+                          term's copy of the latest term's options, pairs and
+                          add-ons (vouchers#176).
 enrolments/students-logic.js - the current-student list's rules, pure and unit
                           tested: import progress, time left and pause between
                           steps, the preview headline, manual-row checks, and the

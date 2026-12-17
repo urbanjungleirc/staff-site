@@ -16,6 +16,10 @@
       re-checks REFUND_ALLOWED_EMAILS on every refund). The admin types the
       amount and a reason to confirm; afterwards an amber panel lists the
       children to withdraw in Clubworx by hand (the Worker never touches it).
+    - Refund one child's line, keeping its non-refundable fee (vouchers#174).
+      Same admin gate. The Worker previews the amount (price less the
+      option's fee) before the admin types it; the rest of the family stays
+      enrolled, and the amber panel lists that child's sessions to withdraw.
 
   Everything comes from the uj-payments Worker (/v1/staff/enrolments/…)
   through the portal's payments proxy. Labels and notes live in
@@ -45,7 +49,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so the global exists before any expression evaluates. -->
   <script type="module">
-    import * as logic from './dashboard-logic.js?v=3';
+    import * as logic from './dashboard-logic.js?v=4';
     window.enrolmentDashboardLogic = logic;
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -308,6 +312,33 @@
                   </div>
                 </div>
 
+                <!-- Line refund confirmation (vouchers#174): the Worker's amount, typed, plus a reason. -->
+                <div x-show="lineRefund && lineRefund.order.id === o.id" class="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 space-y-3">
+                  <p class="text-sm text-rose-900" x-show="!lineRefund?.preview">Working out the refund…</p>
+                  <p class="text-sm text-rose-900" x-show="lineRefund?.preview">
+                    <span x-text="lineRefund?.preview ? lineRefundSummary(lineRefund.preview, o) : ''"></span>
+                    This cannot be undone. The rest of the family stays enrolled. Clubworx is not changed — you withdraw this child there yourself afterwards.
+                  </p>
+                  <div class="grid sm:grid-cols-3 gap-3">
+                    <label class="sm:col-span-2 block">
+                      <span class="field-label">Reason (goes in the audit log)</span>
+                      <input type="text" class="text-field" x-model="refundReason" placeholder="e.g. not invited to Team">
+                    </label>
+                    <label class="block">
+                      <span class="field-label">Type the amount to confirm</span>
+                      <input type="text" inputmode="decimal" class="text-field" x-model="refundTyped" placeholder="0.00">
+                    </label>
+                  </div>
+                  <p class="text-xs text-rose-800" x-show="refundTyped !== '' && !lineRefundOk()" x-text="lineRefundProblem()"></p>
+                  <div class="flex gap-2 justify-end">
+                    <button type="button" class="btn btn-quiet btn-small" :disabled="actionBusy" @click="lineRefund = null">Cancel</button>
+                    <button type="button" class="btn btn-small bg-rose-700 text-white hover:bg-rose-800"
+                      :disabled="actionBusy || !lineRefundOk()" @click="refundLine()">
+                      <span x-text="actionBusy ? 'Refunding…' : 'Refund ' + money(lineRefund?.preview?.amount_cents)"></span>
+                    </button>
+                  </div>
+                </div>
+
                 <ul class="mt-3 space-y-1.5" x-show="notes(o).length">
                   <template x-for="(n, i) in notes(o)" :key="o.id + '-note-' + i">
                     <li class="text-sm px-3 py-2 rounded-lg" :class="panelTone(n.tone)" x-text="n.text"></li>
@@ -342,6 +373,11 @@
                               <button type="button" class="btn btn-quiet btn-small" x-show="canMarkDone(e)" :disabled="actionBusy" @click="markDone(e)">Mark done (fixed by hand)</button>
                               <button type="button" class="btn btn-quiet btn-small" x-show="e.needs_review" :disabled="actionBusy" @click="markReviewed(e)">Mark reviewed</button>
                               <button type="button" class="btn btn-quiet btn-small" x-show="e.waiver_outstanding" :disabled="actionBusy" @click="waiverReceived(e)">Waiver received</button>
+                              <!-- Refund this line, less its fee (vouchers#174): admin-only, like Refund. -->
+                              <button type="button" class="btn btn-small border border-rose-300 bg-white text-rose-700 hover:bg-rose-50"
+                                x-show="canRefundLine(e, o) && lineRefund?.enrolment.id !== e.id" :disabled="actionBusy" @click="startLineRefund(e, o)">
+                                Refund line
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -384,7 +420,8 @@
     const REQUIRED_LOGIC = ['listPath', 'money', 'sessionsText', 'perthDateTime', 'enrolmentBadge', 'orderBadge',
       'attentionNotes', 'canRetry', 'canResendConfirmation', 'csvFilename', 'retryResultText', 'reviewReasonText',
       'canMarkDone', 'doneConfirmText', 'doneResultText',
-      'canRefund', 'refundAmountCents', 'refundCheck', 'refundResultText', 'clubworxWithdrawLines'];
+      'canRefund', 'refundAmountCents', 'refundCheck', 'refundResultText', 'clubworxWithdrawLines',
+      'canRefundLine', 'lineRefundSummary', 'lineRefundCheck', 'lineRefundResultText'];
 
     function enrolmentDashboard() {
       return {
@@ -412,6 +449,8 @@
         refundTyped: '',
         refundReason: '',
         withdrawReminder: null,
+        // One line's refund (vouchers#174): { enrolment, order, preview } — preview from the Worker.
+        lineRefund: null,
 
         async init() {
           const logic = window.enrolmentDashboardLogic;
@@ -554,6 +593,7 @@
         },
 
         startRefund(o) {
+          this.lineRefund = null;
           this.refunding = o.id;
           this.refundTyped = '';
           this.refundReason = '';
@@ -573,6 +613,37 @@
             const lines = logic.clubworxWithdrawLines(res);
             if (lines.length) this.withdrawReminder = { email: o.email, lines };
             const { tone, text } = logic.refundResultText(o, res);
+            return [tone, text];
+          }, 'Not refunded');
+        },
+
+        async startLineRefund(e, o) {
+          this.refunding = null;
+          this.refundTyped = '';
+          this.refundReason = '';
+          const pending = { enrolment: e, order: o, preview: null };
+          this.lineRefund = pending;
+          try {
+            pending.preview = await this.api(`${BASE}/enrolments/${encodeURIComponent(e.id)}/refund`);
+            // Reassign so Alpine sees the preview arrive.
+            if (this.lineRefund?.enrolment.id === e.id) this.lineRefund = { ...pending };
+          } catch (err) {
+            if (this.lineRefund?.enrolment.id === e.id) this.lineRefund = null;
+            this.say('error', `Could not work out the refund — ${this.why(err)}`);
+          }
+        },
+
+        async refundLine() {
+          const logic = window.enrolmentDashboardLogic;
+          const { enrolment: e, order: o } = this.lineRefund ?? {};
+          if (!e || !this.lineRefundOk()) return;
+          const reason = this.refundReason.trim();
+          await this.act(async () => {
+            const res = await this.api(`${BASE}/enrolments/${encodeURIComponent(e.id)}/refund`, { method: 'POST', body: { reason } });
+            this.lineRefund = null;
+            const lines = logic.clubworxWithdrawLines(res);
+            if (lines.length) this.withdrawReminder = { email: o.email, lines };
+            const { tone, text } = logic.lineRefundResultText(e, o, res);
             return [tone, text];
           }, 'Not refunded');
         },
@@ -607,6 +678,10 @@
         refundAmount(o) { return window.enrolmentDashboardLogic.refundAmountCents(o); },
         refundOk(o) { return window.enrolmentDashboardLogic.refundCheck({ typed: this.refundTyped, reason: this.refundReason }, o).ok; },
         refundProblem(o) { return window.enrolmentDashboardLogic.refundCheck({ typed: this.refundTyped, reason: this.refundReason }, o).problem; },
+        canRefundLine(e, o) { return window.enrolmentDashboardLogic.canRefundLine(e, o, this.me); },
+        lineRefundSummary(p, o) { return window.enrolmentDashboardLogic.lineRefundSummary(p, o); },
+        lineRefundOk() { return window.enrolmentDashboardLogic.lineRefundCheck({ typed: this.refundTyped, reason: this.refundReason }, this.lineRefund?.preview).ok; },
+        lineRefundProblem() { return window.enrolmentDashboardLogic.lineRefundCheck({ typed: this.refundTyped, reason: this.refundReason }, this.lineRefund?.preview).problem; },
 
         say(tone, message) {
           this.tone = tone;
