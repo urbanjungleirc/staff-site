@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=7';
+    import * as logic from './settings-logic.js?v=8';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     window.enrolmentSettingsLogic = logic;
@@ -233,6 +233,21 @@
               </div>
             </template>
           </div>
+
+          <!-- New term: start from the latest term's options, pairs and add-ons (vouchers#176). -->
+          <div x-show="!form.id && copyOffer && !copiedFrom" x-cloak
+            class="mt-5 rounded-xl px-4 py-3 text-sm bg-sky-50 text-sky-900 border border-sky-200">
+            <p>Start from <span class="font-semibold" x-text="copyOffer?.name"></span>? Its classes on offer, prices, ages,
+              descriptions, pairs and add-ons are filled in. Dates and plans are not.</p>
+            <div class="mt-2 flex flex-wrap gap-2">
+              <button type="button" class="btn btn-quiet" :disabled="copying" @click="copyFrom(copyOffer.id)"
+                x-text="copying ? 'Copying…' : `Copy ${copyOffer?.name ?? ''}`"></button>
+              <button type="button" class="btn btn-quiet" @click="copyOffer = null">Start blank</button>
+            </div>
+          </div>
+          <div x-show="!form.id && copiedFrom" x-cloak class="mt-5 text-xs text-sky-700"
+            x-text="`Copied from ${copiedFrom}. Set the dates, then load the classes from Clubworx to check the pairs and add-ons.`"></div>
+          <div x-show="copyError" x-cloak class="mt-3 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200" x-text="copyError"></div>
         </section>
 
         <!-- ── Enrolment windows ────────────────────────────────────── -->
@@ -298,6 +313,11 @@
           </div>
 
           <div x-show="classesError" class="mt-3 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200" x-text="classesError"></div>
+          <!-- A copied term's pairs and add-ons with no sessions in the read (vouchers#176). -->
+          <div x-show="copyIssues().length" x-cloak class="mt-3 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-900 border border-amber-200">
+            <div class="font-semibold mb-1">Some copied pairs or add-ons have no sessions this term — fix them before saving:</div>
+            <ul class="list-disc pl-5 space-y-0.5"><template x-for="e in copyIssues()" :key="e"><li x-text="e"></li></template></ul>
+          </div>
           <div x-show="classesTruncated" class="mt-3 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-800 border border-amber-200">
             Clubworx returned more events than this page reads, so the class list may be incomplete. Narrow the term dates and reload.
           </div>
@@ -651,6 +671,8 @@
           <div x-show="saved" class="mb-4 rounded-xl px-4 py-3 text-sm bg-emerald-50 text-emerald-800 border border-emerald-200" x-text="saved"></div>
           <div x-show="lateStart()" class="mb-4 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-900 border border-amber-200"
             x-text="`Check “Plans start on”: ${lateStart()} You can still save.`"></div>
+          <div x-show="copyIssues().length" x-cloak class="mb-4 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-900 border border-amber-200"
+            x-text="`${copyIssues().length} copied pair(s) or add-on(s) have no sessions this term — see Classes on offer. Saving will be refused until they are fixed.`"></div>
           <div class="flex items-center gap-3">
             <button type="button" class="btn btn-primary" :disabled="saving" @click="save()"
               x-text="saving ? 'Saving…' : (form.id ? 'Save changes' : 'Create term')"></button>
@@ -670,7 +692,8 @@
       'newAddon', 'addonProblem', 'addonWeekdays', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST',
       'groupSessionsByWeekday', 'locationChips', 'emptyFilterMessage', 'chosenInTimetableOrder', 'slotLabel',
       'ALL_LOCATIONS', 'classesReadLabel', 'classesForLayout', 'groupFromRow', 'groupKey',
-      'groupLabel', 'newPair', 'pairProblem', 'pairCounts', 'lateStartWarning', 'addOption', 'removeOption', 'optionKey'];
+      'groupLabel', 'newPair', 'pairProblem', 'pairCounts', 'lateStartWarning', 'addOption', 'removeOption', 'optionKey',
+      'copyToForm', 'copyProblems'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
     // Which date field lives where, and how it reads/writes the form.
@@ -698,6 +721,12 @@
         savedTerm: null,
         form: null,
         listPriceNote: null, // the Worker's price note, served once with the term list (vouchers#159)
+
+        // "New term" offers to start from the latest term (vouchers#176).
+        copyOffer: null, // { id, name } of the term offered, or null
+        copiedFrom: '', // the name of the term the form was copied from
+        copying: false,
+        copyError: '',
 
         clubworxClasses: [],
         classesLoading: false,
@@ -794,6 +823,32 @@
           this.formErrors = [];
           this.saveError = '';
           this.saved = '';
+          // The term list is newest first: offer the latest to copy from.
+          this.copyOffer = this.terms[0] ? { id: this.terms[0].id, name: this.terms[0].name } : null;
+          this.copiedFrom = '';
+          this.copyError = '';
+        },
+
+        // Fill the new term's form from another term's options, pairs and add-ons (vouchers#176).
+        async copyFrom(id) {
+          this.copyError = '';
+          this.copying = true;
+          try {
+            const { copy } = await this.api(`${BASE}/terms/${encodeURIComponent(id)}/copy`);
+            this.form = window.enrolmentSettingsLogic.copyToForm(copy);
+            this.clubworxClasses = [];
+            this.copiedFrom = copy.from?.name ?? 'the last term';
+          } catch (e) {
+            this.copyError = `Could not copy that term — ${e.message}`;
+          } finally {
+            this.copying = false;
+          }
+        },
+
+        // After the new term's sessions are read: copied pairs and add-ons with none.
+        copyIssues() {
+          if (this.form?.id || !this.copiedFrom) return [];
+          return window.enrolmentSettingsLogic.copyProblems(this.form, this.clubworxClasses);
         },
 
         async openTerm(id) {

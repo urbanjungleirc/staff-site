@@ -196,6 +196,29 @@ export function termToForm(term) {
   };
 }
 
+/**
+ * "New term" started from another term (vouchers#176): the Worker's copy
+ * (terms/:id/copy — options, pairs, add-ons, another-day price, no ids) → a
+ * new term's form. Dates, windows and plans stay blank; every option, pair and
+ * add-on gets a fresh key and no id, so the save creates them anew.
+ */
+export function copyToForm(copy) {
+  return {
+    ...blankForm(),
+    another_day_price: centsToDollars(copy?.another_day_price_cents),
+    classes: (copy?.classes ?? []).map((c) => {
+      const option = classToForm({ ...c, id: null });
+      newOptionSeq += 1;
+      return {
+        ...option,
+        key: `new-${newOptionSeq}`,
+        pairs: option.pairs.map((p) => ({ ...p, id: null })),
+        addons: option.addons.map((a) => ({ ...a, id: null })),
+      };
+    }),
+  };
+}
+
 const WINDOWS = [
   ['priority', 'Priority enrolment opens', 'priority_opens_at'],
   ['public', 'Public enrolment opens', 'public_opens_at'],
@@ -602,6 +625,29 @@ export function addonProblem(addon, classes) {
   if (addon.weekdays.some((d) => runs.includes(d))) return null;
   const days = TIMETABLE_DAYS.filter((d) => addon.weekdays.includes(d)).join(' or ');
   return `${addon.class_name} has no sessions on ${days} in the sessions read for this term — choose other days.`;
+}
+
+/**
+ * Every pair and add-on of the form whose sessions are missing from `classes`
+ * (the sessions just read from Clubworx), in words naming its option — so a
+ * term copied from the last one is fixed before saving (vouchers#176). Empty
+ * until the sessions are read.
+ */
+export function copyProblems(form, classes) {
+  if (!classes?.length) return [];
+  const problems = [];
+  for (const c of form?.classes ?? []) {
+    const option = String(c.display_name ?? '').trim() || c.class_name;
+    for (const a of c.two_session ? [] : (c.addons ?? [])) {
+      const problem = addonProblem(a, classes);
+      if (problem) problems.push(`${option} — add-on ${String(a.display_name ?? '').trim() || a.class_name}: ${problem}`);
+    }
+    for (const p of c.two_session ? (c.pairs ?? []) : []) {
+      const problem = pairProblem(p, classes);
+      if (problem) problems.push(`${option} — pair ${groupLabel(p.main)} + ${groupLabel(p.partner)}: ${problem}`);
+    }
+  }
+  return problems;
 }
 
 // ── Saved sessions (vouchers#156) ────────────────────────────────────────
