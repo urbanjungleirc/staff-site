@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './students-logic.js?v=1';
+    import * as logic from './students-logic.js?v=2';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     window.enrolmentStudentsLogic = logic;
@@ -309,7 +309,7 @@
                       <div class="mt-3 grid sm:grid-cols-3 gap-3">
                         <div><span class="field-label">Child's full name</span><input type="text" class="text-field" x-model="fixForm.full_name"></div>
                         <div><span class="field-label">Parent email</span><input type="text" inputmode="email" class="text-field" x-model="fixForm.email"></div>
-                        <div><span class="field-label">Clubworx contact key</span><input type="text" class="text-field" x-model="fixForm.contact_key" placeholder="if known"></div>
+                        <div><span class="field-label">Clubworx contact key</span><input type="text" class="text-field" x-model="fixForm.contact_key" placeholder="blank: looked up in Clubworx"></div>
                         <div class="sm:col-span-3 flex flex-wrap items-center gap-2">
                           <button type="button" class="btn btn-primary btn-small" :disabled="rowBusy" @click="saveFix(s)">Save</button>
                           <button type="button" class="btn btn-quiet btn-small" @click="fixingId = null">Cancel</button>
@@ -328,7 +328,7 @@
                 <h2 class="section-title" x-text="'Current students (' + students.length + ')'"></h2>
               </div>
               <p x-show="listMessage" class="mt-3 text-sm px-3 py-2 rounded-lg"
-                :class="{ 'bg-rose-50 text-rose-800': listTone === 'error', 'bg-emerald-50 text-emerald-800': listTone === 'ok' }"
+                :class="{ 'bg-rose-50 text-rose-800': listTone === 'error', 'bg-amber-50 text-amber-800': listTone === 'warn', 'bg-emerald-50 text-emerald-800': listTone === 'ok' }"
                 x-text="listMessage"></p>
 
               <!-- Manual add -->
@@ -337,7 +337,7 @@
                 <div class="grid sm:grid-cols-4 gap-3 items-end">
                   <div><span class="field-label">Child's full name</span><input type="text" class="text-field" x-model="addForm.full_name"></div>
                   <div><span class="field-label">Parent email</span><input type="text" inputmode="email" class="text-field" x-model="addForm.email"></div>
-                  <div><span class="field-label">Clubworx contact key</span><input type="text" class="text-field" x-model="addForm.contact_key" placeholder="if known"></div>
+                  <div><span class="field-label">Clubworx contact key</span><input type="text" class="text-field" x-model="addForm.contact_key" placeholder="blank: looked up in Clubworx"></div>
                   <div><button type="button" class="btn btn-primary" :disabled="rowBusy" @click="addStudent()">Add</button></div>
                 </div>
                 <p x-show="addErrors.length" class="mt-2 text-sm text-rose-700" x-text="addErrors.join(' ')"></p>
@@ -500,6 +500,12 @@
           this.listMessage = message;
         },
 
+        // After add/fix: the Clubworx contact lookup, coloured by severity (vouchers#162).
+        sayLookup(verb, fullName, lookup) {
+          const { tone, message } = window.enrolmentStudentsLogic.savedMessage(verb, fullName, lookup ?? null);
+          this.say(tone, message);
+        },
+
         why(e) {
           return e.status === 401
             ? 'your staff sign-in has lapsed. Reload the page to sign in again.'
@@ -512,10 +518,10 @@
           if (!payload) return;
           this.rowBusy = true;
           try {
-            const { student } = await this.api(this.termPath(), { method: 'POST', body: payload });
+            const { student, lookup } = await this.api(this.termPath(), { method: 'POST', body: payload });
             this.addForm = blankStudent();
             await this.loadList();
-            this.say('ok', `Added ${student.full_name}.`);
+            this.sayLookup('added', student.full_name, lookup);
           } catch (e) {
             this.addErrors = [e.status === 409 ? 'That student is already on the list.' : `Not added — ${this.why(e)}`];
           } finally {
@@ -535,10 +541,10 @@
           if (!payload) return;
           this.rowBusy = true;
           try {
-            await this.api(`${this.termPath()}/${encodeURIComponent(s.id)}`, { method: 'POST', body: payload });
+            const { student, lookup } = await this.api(`${this.termPath()}/${encodeURIComponent(s.id)}`, { method: 'POST', body: payload });
             this.fixingId = null;
             await this.loadList();
-            this.say('ok', `Fixed ${payload.full_name}.`);
+            this.sayLookup('fixed', student?.full_name ?? payload.full_name, lookup);
           } catch (e) {
             this.fixErrors = [e.status === 409 ? 'Another row already has that name and email, or that contact key.' : `Not saved — ${this.why(e)}`];
           } finally {

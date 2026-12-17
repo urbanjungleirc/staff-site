@@ -81,3 +81,28 @@ export function problemsText(problems) {
 export function sourceLabel(source) {
   return source === 'import' ? 'From Clubworx' : 'Added by hand';
 }
+
+/**
+ * What staff see after a manual add or fix: the Worker's Clubworx contact
+ * lookup (vouchers#162) in words, with a tone by severity — 'ok' (emerald)
+ * when the key is known, 'warn' (amber) when staff can fix it here, 'error'
+ * (rose) when only the desk can. `lookup` is null when staff typed the key.
+ */
+export function savedMessage(verb, fullName, lookup) {
+  const done = `${verb === 'fixed' ? 'Fixed' : 'Added'} ${fullName}`;
+  if (!lookup) return { tone: 'ok', message: `${done}.` };
+  switch (lookup.result) {
+    case 'found':
+      return { tone: 'ok', message: `${done} and found their Clubworx contact.` };
+    case 'no_match':
+      return { tone: 'warn', message: `${done}. No Clubworx contact called ${fullName}. Check the spelling, or add them in Clubworx and save again.` };
+    case 'email_differs':
+      return { tone: 'warn', message: `${done}. ${fullName} is in Clubworx with ${lookup.email}. If that's the parent's address, change it here and save again.` };
+    case 'several':
+      return { tone: 'error', message: `${done}. Several Clubworx contacts are called ${fullName}, so we can't tell which. Enrol this child at the desk.` };
+    case 'unavailable':
+      return { tone: 'warn', message: `${done}. Couldn't reach Clubworx; the student is saved, try saving again.` };
+    default:
+      return { tone: 'warn', message: `${done}. No Clubworx contact key was found.` };
+  }
+}
