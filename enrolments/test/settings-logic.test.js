@@ -175,17 +175,17 @@ describe('choosing classes', () => {
   const wombats = { name: 'Wombats', sessions: [{ weekday: 'Tuesday', start_time: '16:00', location_name: 'UJ', dates: 10 }] };
 
   test('toggling a Clubworx class adds it with blank prices, and toggling again removes it', () => {
-    const added = toggleChosenClass([], wombats);
+    const added = toggleChosenClass([], wombats.name);
     expect(added).toEqual([{
       class_name: 'Wombats', location_name: null, term_price: '', second_session_price: '',
       two_session: false, second_session_classes: [], partner: null,
     }]);
-    expect(toggleChosenClass(added, wombats)).toEqual([]);
+    expect(toggleChosenClass(added, wombats.name)).toEqual([]);
   });
 
   test('removing a class also removes it from the other classes\' exceptions', () => {
     const chosen = termToForm(SAVED).classes;
-    const out = toggleChosenClass(chosen, { name: 'Team', sessions: [] });
+    const out = toggleChosenClass(chosen, 'Team');
     expect(out.map((c) => c.class_name)).toEqual(['Stone Monkeys']);
     expect(out[0].second_session_classes).toEqual([]);
   });
@@ -254,9 +254,9 @@ describe('class list grouped by weekday', () => {
     const stone = days.flatMap((d) => d.sessions).filter((s) => s.class_name === 'Stone Monkeys');
     expect(stone.map((s) => s.weekday)).toEqual(['Monday', 'Saturday']);
 
-    const picked = toggleChosenClass([], stone[1]);
+    const picked = toggleChosenClass([], stone[1].class_name);
     expect(picked.map((c) => c.class_name)).toEqual(['Stone Monkeys']);
-    expect(toggleChosenClass(picked, stone[0])).toEqual([]);
+    expect(toggleChosenClass(picked, stone[0].class_name)).toEqual([]);
   });
 
   test('location chips are All plus each location in the term\'s events, alphabetical', () => {
@@ -299,14 +299,14 @@ describe('class list grouped by weekday', () => {
 
   test('chosen class cards are in timetable order: first weekday, then start time', () => {
     const chosen = ['Wombats', 'Punks in the Gym', 'Stone Monkeys']
-      .reduce((acc, name) => toggleChosenClass(acc, { name }), []);
+      .reduce((acc, name) => toggleChosenClass(acc, name), []);
     expect(chosenInTimetableOrder(chosen, CLUBWORX).map((c) => c.class_name))
       .toEqual(['Wombats', 'Stone Monkeys', 'Punks in the Gym']);
   });
 
   test('chosen classes not in the loaded list keep their order, after the rest', () => {
     const chosen = ['Team', 'Punks in the Gym', 'Alpha', 'Wombats']
-      .reduce((acc, name) => toggleChosenClass(acc, { name }), []);
+      .reduce((acc, name) => toggleChosenClass(acc, name), []);
     expect(chosenInTimetableOrder(chosen, CLUBWORX).map((c) => c.class_name))
       .toEqual(['Wombats', 'Punks in the Gym', 'Team', 'Alpha']);
     expect(chosenInTimetableOrder(chosen, []).map((c) => c.class_name))

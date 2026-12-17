@@ -1,13 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { blankForm, termToForm, formToPayload, priceNote } from '../settings-logic.js';
+import { blankForm, termToForm, formToPayload } from '../settings-logic.js';
 
 // The "Mid-term enrolment online" tick and the price note beside it
 // (vouchers#159). The Worker owns the price rule and its note
-// (payments-worker src/enrolment-price.js, served with each term and with the
-// term list); the page only shows it, so the two cannot drift.
-
-const NOTE = 'Term price × sessions left ÷ sessions in the term, rounded to the nearest dollar '
-  + '($250, 10 sessions, joining with 8 left = $200)';
+// (payments-worker src/enrolment-price.js, served once with the term list);
+// the page only shows it, so the two cannot drift.
 
 const savedTerm = (over = {}) => ({
   id: 't1',
@@ -37,20 +34,5 @@ describe('the mid-term tick', () => {
 
   test('a term from a Worker that does not send it yet loads off', () => {
     expect(termToForm(savedTerm()).mid_term_online).toBe(false);
-  });
-});
-
-describe('priceNote — the Worker\'s note, shown as served', () => {
-  test('a saved term shows its own note', () => {
-    expect(priceNote(savedTerm({ price_note: NOTE }), null)).toBe(NOTE);
-  });
-
-  test('a new term shows the note the term list came with', () => {
-    expect(priceNote(null, NOTE)).toBe(NOTE);
-  });
-
-  test('nothing from the Worker yet → nothing shown', () => {
-    expect(priceNote(null, null)).toBeNull();
-    expect(priceNote(savedTerm(), undefined)).toBeNull();
   });
 });

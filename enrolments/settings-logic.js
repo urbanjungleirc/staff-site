@@ -256,12 +256,11 @@ export function formToPayload(form) {
 // ── Classes ──────────────────────────────────────────────────────────────
 
 /**
- * Add a Clubworx class to the chosen list, or remove it (and any exception
- * naming it). Takes a class (`{name}`) or any one of its session rows from
- * groupSessionsByWeekday (`{class_name}`) — a row on any day picks the class.
+ * Add a Clubworx class to the chosen list by name, or remove it (and any
+ * exception naming it). A session row on any day picks its class: pass
+ * `row.class_name`.
  */
-export function toggleChosenClass(chosen, clubworxClass) {
-  const name = clubworxClass.class_name ?? clubworxClass.name;
+export function toggleChosenClass(chosen, name) {
   if (chosen.some((c) => c.class_name === name)) {
     return chosen
       .filter((c) => c.class_name !== name)
@@ -309,12 +308,8 @@ export function groupSessionsByWeekday(classes, { location = null, search = '' }
     if (needle && !String(c.name).toLowerCase().includes(needle)) continue;
     for (const s of c.sessions ?? []) {
       if (location && (s.location_name ?? null) !== location) continue;
-      rows.push({
-        ...s,
-        class_name: c.name,
-        location_name: s.location_name ?? null,
-        key: `${c.name}|${s.weekday}|${s.start_time}|${s.location_name ?? ''}`,
-      });
+      const row = { ...s, class_name: c.name, location_name: s.location_name ?? null };
+      rows.push({ ...row, key: partnerKey(partnerFromRow(row)) });
     }
   }
   rows.sort((a, b) => bySlot(a, b)
@@ -401,7 +396,7 @@ export function partnerFromRow(row) {
   };
 }
 
-/** A partner's id in the grouped list (the row `key`); '' for none. */
+/** A session group's id in the grouped list (a row's `key`, and a partner's); '' for none. */
 export function partnerKey(partner) {
   if (!partner) return '';
   return `${partner.class_name}|${partner.weekday}|${partner.start_time}|${partner.location_name ?? ''}`;
@@ -449,12 +444,3 @@ export function classesReadLabel(savedTerm) {
   return `Classes read from Clubworx: ${perthLabel(local)}`;
 }
 
-/**
- * The price note beside the "Mid-term enrolment online" tick (vouchers#159).
- * The Worker owns the price rule and its note (enrolment-price.js) and serves
- * it with each term and with the term list; the page never words it itself.
- * `savedTerm` is the open term or null; `listNote` the term list's `price_note`.
- */
-export function priceNote(savedTerm, listNote) {
-  return savedTerm?.price_note ?? listNote ?? null;
-}

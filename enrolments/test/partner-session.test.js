@@ -52,7 +52,7 @@ describe('partner session picker', () => {
   });
 
   test('a new class has no partner; the saved partner survives the form round trip', () => {
-    expect(toggleChosenClass([], { name: 'Team' })[0].partner).toBeNull();
+    expect(toggleChosenClass([], 'Team')[0].partner).toBeNull();
     const form = termToForm(TERM);
     expect(form.classes[0].partner).toEqual(PUNKS);
     expect(form.classes[0].partner).not.toBe(TERM.classes[0].partner);
