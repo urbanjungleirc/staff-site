@@ -269,3 +269,20 @@ export function toggleChosenClass(chosen, clubworxClass) {
 export function exceptionCandidates(chosen, className) {
   return chosen.map((c) => c.class_name).filter((n) => n !== className);
 }
+
+// ── Saved sessions (vouchers#156) ────────────────────────────────────────
+
+const PERTH_OFFSET_MS = 8 * 60 * 60 * 1000; // Perth has no daylight saving.
+
+/**
+ * The line beside "Reload classes from Clubworx": when the Worker last read the
+ * term's sessions from Clubworx (it does so on every save), in Perth time.
+ * `savedTerm` is the Worker's saved term, or null for a term not yet created.
+ */
+export function classesReadLabel(savedTerm) {
+  if (!savedTerm) return 'Classes are read from Clubworx when you save the term.';
+  const t = Date.parse(savedTerm.classes_read_at ?? '');
+  if (Number.isNaN(t)) return 'Classes not read from Clubworx yet — save the term to read them.';
+  const local = new Date(t + PERTH_OFFSET_MS).toISOString().slice(0, 16);
+  return `Classes read from Clubworx: ${perthLabel(local)}`;
+}
