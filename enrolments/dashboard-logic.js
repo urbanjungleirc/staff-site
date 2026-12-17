@@ -210,13 +210,19 @@ const LINE_REFUNDABLE = new Set(['paid', 'fulfilled', 'needs_follow_up']);
 
 export const canRefundLine = (enrolment, order, me) => canRefund(order, me) && LINE_REFUNDABLE.has(enrolment?.status);
 
-/** The confirm box's sentence, from the Worker's preview. */
+/**
+ * The confirm box's sentence, from the Worker's preview. A child's line
+ * includes its add-on (vouchers#172): the preview's price is the whole line's
+ * and `addons` names what is refunded with it.
+ */
 export function lineRefundSummary(preview, order) {
   if (!(preview?.amount_cents > 0)) {
     return `Nothing to refund for ${preview?.child_name}: the ${money(preview?.fee_cents)} non-refundable fee covers the whole price. The line is only marked refunded.`;
   }
+  const addons = (preview.addons ?? []).map((a) => a.name);
+  const what = addons.length ? `${preview.option_name} with ${addons.join(' and ')}` : preview.option_name;
   return `Refund ${money(preview.amount_cents)} to ${order.email} for ${preview.child_name} `
-    + `(${preview.option_name}, ${money(preview.price_cents)} less the ${money(preview.fee_cents)} non-refundable fee) through Stripe.`;
+    + `(${what}, ${money(preview.price_cents)} less the ${money(preview.fee_cents)} non-refundable fee) through Stripe.`;
 }
 
 /** The typed confirmation for a line: the preview's exact amount plus a reason. */

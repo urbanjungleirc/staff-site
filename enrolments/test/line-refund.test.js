@@ -43,6 +43,14 @@ describe('lineRefundSummary', () => {
     expect(lineRefundSummary(PREVIEW, ORDER))
       .toBe('Refund $480.00 to parent@example.com for Ava Smith (Team, $530.00 less the $50.00 non-refundable fee) through Stripe.');
   });
+  test('a child\'s line with an add-on shows the whole line\'s total and names the add-on', () => {
+    const preview = {
+      ...PREVIEW, child_name: 'Ben Smith', option_name: 'Punks', price_cents: 57500, amount_cents: 52500,
+      addons: [{ enrolment_id: 'e2', name: 'Team Development', price_cents: 18000 }],
+    };
+    expect(lineRefundSummary(preview, ORDER))
+      .toBe('Refund $525.00 to parent@example.com for Ben Smith (Punks with Team Development, $575.00 less the $50.00 non-refundable fee) through Stripe.');
+  });
   test('a line cheaper than its fee refunds nothing', () => {
     expect(lineRefundSummary({ ...PREVIEW, price_cents: 3000, fee_cents: 3000, amount_cents: 0 }, ORDER))
       .toBe('Nothing to refund for Ava Smith: the $30.00 non-refundable fee covers the whole price. The line is only marked refunded.');
