@@ -146,6 +146,7 @@ const classToForm = (c) => ({
   second_session_price: centsToDollars(c.second_session_price_cents),
   two_session: c.two_session === true,
   second_session_classes: [...(c.second_session_classes ?? [])],
+  partner: c.partner ? { ...c.partner } : null,
 });
 
 /** A saved term (Worker shape) → the form. */
@@ -212,6 +213,9 @@ export function formToPayload(form) {
       second = dollarsToCents(c.second_session_price);
       if (second === null) errors.push(`${c.class_name}: the second-session price is not an amount in dollars.`);
     }
+    if (c.two_session && !c.partner) {
+      errors.push(`${c.class_name}: choose its partner session — a two-session class needs one.`);
+    }
     return {
       class_name: c.class_name,
       location_name: c.location_name ?? null,
@@ -219,6 +223,7 @@ export function formToPayload(form) {
       second_session_price_cents: second,
       two_session: c.two_session === true,
       second_session_classes: c.two_session ? [] : [...c.second_session_classes],
+      partner: c.two_session && c.partner ? { ...c.partner } : null,
     };
   });
 
@@ -269,6 +274,7 @@ export function toggleChosenClass(chosen, clubworxClass) {
     second_session_price: '',
     two_session: false,
     second_session_classes: [],
+    partner: null,
   }];
 }
 
@@ -370,6 +376,55 @@ export function chosenInTimetableOrder(chosen, classes) {
       return a.i - b.i;
     })
     .map(({ c }) => c);
+}
+
+/**
+ * The class list to lay out: what was just read from Clubworx, or — when this
+ * page has not read it — the saved term's session groups (`saved_classes`,
+ * same shape, from the Worker), so cards and the partner picker still follow
+ * the timetable.
+ */
+export function classesForLayout(clubworxClasses, savedTerm) {
+  if (clubworxClasses?.length) return clubworxClasses;
+  return savedTerm?.saved_classes ?? [];
+}
+
+// ── Partner session of a two-session class (vouchers#160) ────────────────
+
+/** A row of groupSessionsByWeekday → the partner the Worker stores. */
+export function partnerFromRow(row) {
+  return {
+    class_name: row.class_name,
+    weekday: row.weekday,
+    start_time: row.start_time,
+    location_name: row.location_name ?? null,
+  };
+}
+
+/** A partner's id in the grouped list (the row `key`); '' for none. */
+export function partnerKey(partner) {
+  if (!partner) return '';
+  return `${partner.class_name}|${partner.weekday}|${partner.start_time}|${partner.location_name ?? ''}`;
+}
+
+/** "Punks in the Gym · Thursday 4:00 pm · Squad Space" */
+export function partnerLabel(partner) {
+  if (!partner) return 'Choose the partner session';
+  return [partner.class_name, `${partner.weekday} ${clock(partner.start_time)}`, partner.location_name]
+    .filter(Boolean).join(' · ');
+}
+
+/**
+ * What is wrong with a class's partner, in words, or null. Checked against the
+ * loaded class list only when there is one (the Worker re-checks on save).
+ */
+export function partnerProblem(chosenClass, classes) {
+  if (!chosenClass?.two_session) return null;
+  if (!chosenClass.partner) return 'Choose the partner session — this class can’t be saved without one.';
+  if (!classes?.length) return null;
+  const key = partnerKey(chosenClass.partner);
+  const found = groupSessionsByWeekday(classes).some((day) => day.sessions.some((s) => s.key === key));
+  return found ? null : `${partnerLabel(chosenClass.partner)} is not in the sessions read for this term — choose another.`;
 }
 
 /** Classes that may be offered as another class's second-session exception. */
