@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=2';
+    import * as logic from './settings-logic.js?v=6';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     window.enrolmentSettingsLogic = logic;
@@ -93,6 +93,7 @@
     }
     .text-field:focus { outline: none; border-color: var(--uj); box-shadow: 0 0 0 3px rgba(139, 28, 35, 0.12); }
     .text-field.narrow { width: 6.5rem; font-variant-numeric: tabular-nums; }
+    .text-field.search { width: 16rem; max-width: 100%; }
 
     .btn {
       display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 12px;
@@ -286,8 +287,14 @@
               <h2 class="section-title">Classes on offer</h2>
               <p class="section-note">Chosen from the classes running in Clubworx between the first and last day of term.</p>
             </div>
-            <button type="button" class="btn btn-quiet" :disabled="classesLoading" @click="loadClubworxClasses()"
-              x-text="classesLoading ? 'Reading Clubworx…' : (clubworxClasses.length ? 'Reload classes from Clubworx' : 'Load classes from Clubworx')"></button>
+            <div class="flex flex-col items-end gap-1">
+              <button type="button" class="btn btn-quiet" :disabled="classesLoading" @click="loadClubworxClasses()"
+                x-text="classesLoading ? 'Reading Clubworx…' : (clubworxClasses.length ? 'Reload classes from Clubworx' : 'Load classes from Clubworx')"></button>
+              <!-- Saving re-reads the term's sessions from Clubworx (vouchers#156): a timetable change there needs Reload, then Save. -->
+              <span class="text-xs"
+                :class="savedTerm && !savedTerm.classes_read_at ? 'text-amber-700' : 'text-sky-700'"
+                x-text="window.enrolmentSettingsLogic.classesReadLabel(savedTerm)"></span>
+            </div>
           </div>
 
           <div x-show="classesError" class="mt-3 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200" x-text="classesError"></div>
@@ -295,21 +302,45 @@
             Clubworx returned more events than this page reads, so the class list may be incomplete. Narrow the term dates and reload.
           </div>
 
-          <div x-show="clubworxClasses.length" class="mt-4 grid sm:grid-cols-2 gap-2">
-            <template x-for="c in clubworxClasses" :key="c.name">
-              <button type="button" class="pick-row" :class="isChosen(c.name) && 'on'" @click="toggleClass(c)">
-                <span>
-                  <span class="block font-semibold text-sm text-neutral-800" x-text="c.name"></span>
-                  <span class="block text-xs text-neutral-500" x-text="sessionText(c.sessions)"></span>
-                </span>
-                <span class="tick"><svg viewBox="0 0 24 24" x-show="isChosen(c.name)"><path d="M5 12l5 5 9-10"/></svg></span>
-              </button>
+          <!-- Laid out like the timetable: by weekday (Monday first), then
+               start time. A class on several days has a row under each; any
+               row ticks the class (vouchers#157). -->
+          <div x-show="clubworxClasses.length" class="mt-4">
+            <div class="flex flex-wrap items-center gap-3">
+              <div class="flex flex-wrap gap-2" role="group" aria-label="Location">
+                <template x-for="loc in locations()" :key="loc">
+                  <button type="button" class="chip" :class="classLocation === loc && 'on'"
+                    :aria-pressed="(classLocation === loc).toString()" @click="classLocation = loc" x-text="loc"></button>
+                </template>
+              </div>
+              <input type="search" class="text-field search" placeholder="Search class name" aria-label="Search class name"
+                x-model="classSearch">
+            </div>
+
+            <div x-show="!classDays().length" class="mt-3 rounded-xl px-4 py-3 text-sm bg-sky-50 text-sky-800 border border-sky-200"
+              x-text="emptyText()"></div>
+
+            <template x-for="day in classDays()" :key="day.weekday">
+              <div class="mt-4">
+                <div class="field-label" x-text="day.weekday"></div>
+                <div class="grid sm:grid-cols-2 gap-2">
+                  <template x-for="s in day.sessions" :key="s.key">
+                    <button type="button" class="pick-row" :class="isChosen(s.class_name) && 'on'" @click="toggleClass(s.class_name)">
+                      <span>
+                        <span class="block font-semibold text-sm text-neutral-800" x-text="s.class_name"></span>
+                        <span class="block text-xs text-neutral-500" x-text="slotText(s)"></span>
+                      </span>
+                      <span class="tick"><svg viewBox="0 0 24 24" x-show="isChosen(s.class_name)"><path d="M5 12l5 5 9-10"/></svg></span>
+                    </button>
+                  </template>
+                </div>
+              </div>
             </template>
           </div>
 
           <div class="mt-5 space-y-3">
             <div x-show="!form.classes.length" class="text-sm text-neutral-500">No classes chosen yet.</div>
-            <template x-for="(c, i) in form.classes" :key="c.class_name">
+            <template x-for="c in chosenClasses()" :key="c.class_name">
               <div class="class-card">
                 <div class="flex items-center justify-between gap-3">
                   <div class="font-semibold text-neutral-800" x-text="c.class_name"></div>
@@ -326,8 +357,37 @@
                   </div>
                   <button type="button" class="chip" :class="c.two_session && 'on'" @click="c.two_session = !c.two_session">
                     <span class="tick" :class="c.two_session && 'on'"><svg viewBox="0 0 24 24" x-show="c.two_session"><path d="M5 12l5 5 9-10"/></svg></span>
-                    Two-session class (both weekly sessions, one price)
+                    Two-session class (main session + a partner session, one price)
                   </button>
+                </div>
+                <!-- A two-session class's required partner session (vouchers#160): one
+                     session group, picked from the term's sessions laid out as above. -->
+                <div class="mt-3 sm:w-96" x-show="c.two_session">
+                  <span class="field-label">Partner session (booked with every enrolment)</span>
+                  <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                    <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
+                      <span x-text="partnerText(c)"></span>
+                      <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <div x-show="open" x-transition.origin.top x-cloak class="combo-menu">
+                      <div x-show="!partnerDays().length" class="px-3 py-2 text-sm text-sky-800">
+                        Load classes from Clubworx to choose a partner session.
+                      </div>
+                      <template x-for="day in partnerDays()" :key="day.weekday">
+                        <div>
+                          <div class="field-label px-3 pt-2" x-text="day.weekday"></div>
+                          <template x-for="s in day.sessions" :key="s.key">
+                            <button type="button" role="option" class="combo-option" :class="partnerKeyOf(c) === s.key && 'active'"
+                              @click="choosePartner(c, s); open = false">
+                              <span x-text="s.class_name"></span>
+                              <span class="text-xs text-neutral-400" x-text="slotText(s)"></span>
+                            </button>
+                          </template>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+                  <p x-show="partnerIssue(c)" class="text-xs mt-1 text-rose-700" x-text="partnerIssue(c)"></p>
                 </div>
                 <div class="mt-3" x-show="!c.two_session && candidates(c.class_name).length">
                   <span class="field-label">Also allowed as a second session</span>
@@ -443,6 +503,20 @@
               <p class="text-xs text-neutral-500 mt-1">Sent in the confirmation to families new to Urban Jungle.</p>
             </div>
           </div>
+          <!-- Mid-term enrolment online (vouchers#159). The note is the Worker's own, served with the term. -->
+          <div class="mt-5">
+            <button type="button" class="chip" :class="form.mid_term_online && 'on'"
+              :aria-pressed="(form.mid_term_online === true).toString()"
+              @click="form.mid_term_online = !form.mid_term_online">
+              <span class="tick" :class="form.mid_term_online && 'on'"><svg viewBox="0 0 24 24" x-show="form.mid_term_online"><path d="M5 12l5 5 9-10"/></svg></span>
+              Mid-term enrolment online
+            </button>
+            <p class="text-xs text-neutral-500 mt-1"
+              x-text="form.mid_term_online
+                ? 'Families can join online after the term starts, while a session at least an hour ahead remains. They are booked into every session left.'
+                : 'Off: a class closes online an hour before its first session of the term.'"></p>
+            <p class="text-xs text-sky-700 mt-1" x-show="listPriceNote" x-text="'Price when joining mid-term: ' + listPriceNote"></p>
+          </div>
           <div class="mt-5">
             <span class="field-label">Confirmation email wording</span>
             <textarea rows="5" class="text-field" x-model="form.confirmation_email_copy"
@@ -474,7 +548,10 @@
     const BASE = '/v1/staff/enrolments';
 
     const REQUIRED_LOGIC = ['blankForm', 'termToForm', 'formToPayload', 'toggleChosenClass',
-      'exceptionCandidates', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST'];
+      'exceptionCandidates', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST',
+      'groupSessionsByWeekday', 'locationChips', 'emptyFilterMessage', 'chosenInTimetableOrder', 'slotLabel',
+      'ALL_LOCATIONS', 'classesReadLabel', 'classesForLayout', 'partnerFromRow', 'partnerKey',
+      'partnerLabel', 'partnerProblem'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
     // Which date field lives where, and how it reads/writes the form.
@@ -501,11 +578,14 @@
         terms: [],
         savedTerm: null,
         form: null,
+        listPriceNote: null, // the Worker's price note, served once with the term list (vouchers#159)
 
         clubworxClasses: [],
         classesLoading: false,
         classesError: '',
         classesTruncated: false,
+        classLocation: null, // ALL_LOCATIONS once the logic is checked (init)
+        classSearch: '',
 
         plans: [],
         plansLoading: false,
@@ -552,6 +632,7 @@
           }
           this.form = logic.blankForm();
           this.checklist = logic.PLAN_CHECKLIST;
+          this.classLocation = logic.ALL_LOCATIONS;
 
           if (IS_LOCAL) {
             const hash = window.location.hash.slice(1);
@@ -564,10 +645,12 @@
           }
 
           try {
-            const { terms } = await this.api(`${BASE}/terms`);
+            const { terms, price_note: listPriceNote } = await this.api(`${BASE}/terms`);
             this.terms = terms;
-            // Open the newest term; a new one is one click away.
-            if (terms.length) this.useTerm(terms[0]);
+            this.listPriceNote = listPriceNote ?? null;
+            // Open the newest term (read alone, so it carries its saved session
+            // groups for the cards' order and the partner picker); a new one is one click away.
+            if (terms.length) await this.openTerm(terms[0].id);
           } catch (e) {
             this.loadError = `Could not load the terms — ${e.message}`;
           } finally {
@@ -583,6 +666,7 @@
           this.saveError = '';
           this.saved = '';
         },
+
 
         newTerm() {
           this.savedTerm = null;
@@ -642,6 +726,9 @@
           try {
             const res = await this.api(`${BASE}/clubworx/classes?from=${from}&to=${to}`);
             this.clubworxClasses = res.classes;
+            if (!this.locations().includes(this.classLocation)) {
+              this.classLocation = window.enrolmentSettingsLogic.ALL_LOCATIONS;
+            }
             this.classesTruncated = res.truncated === true;
             if (!res.classes.length) this.classesError = 'Clubworx has no classes between those dates.';
           } catch (e) {
@@ -655,12 +742,12 @@
           return this.form.classes.some((c) => c.class_name === name);
         },
 
-        toggleClass(c) {
-          this.form.classes = window.enrolmentSettingsLogic.toggleChosenClass(this.form.classes, c);
+        toggleClass(name) {
+          this.form.classes = window.enrolmentSettingsLogic.toggleChosenClass(this.form.classes, name);
         },
 
         removeClass(name) {
-          this.form.classes = window.enrolmentSettingsLogic.toggleChosenClass(this.form.classes, { name });
+          this.toggleClass(name);
         },
 
         candidates(name) {
@@ -675,6 +762,56 @@
 
         sessionText(sessions) {
           return window.enrolmentSettingsLogic.sessionSummary(sessions);
+        },
+
+        locations() {
+          return window.enrolmentSettingsLogic.locationChips(this.clubworxClasses);
+        },
+
+        classFilters() {
+          return { location: this.classLocation, search: this.classSearch };
+        },
+
+        classDays() {
+          return window.enrolmentSettingsLogic.groupSessionsByWeekday(this.clubworxClasses, this.classFilters());
+        },
+
+        emptyText() {
+          return window.enrolmentSettingsLogic.emptyFilterMessage(this.classFilters());
+        },
+
+        slotText(session) {
+          return window.enrolmentSettingsLogic.slotLabel(session);
+        },
+
+        // What was read from Clubworx on this page, else the saved term's session groups.
+        layoutClasses() {
+          return window.enrolmentSettingsLogic.classesForLayout(this.clubworxClasses, this.savedTerm);
+        },
+
+        chosenClasses() {
+          return window.enrolmentSettingsLogic.chosenInTimetableOrder(this.form.classes, this.layoutClasses());
+        },
+
+        // ── Partner session of a two-session class (vouchers#160) ─────
+        partnerDays() {
+          return window.enrolmentSettingsLogic.groupSessionsByWeekday(this.layoutClasses());
+        },
+
+        partnerText(c) {
+          return window.enrolmentSettingsLogic.partnerLabel(c.partner);
+        },
+
+        partnerKeyOf(c) {
+          return window.enrolmentSettingsLogic.partnerKey(c.partner);
+        },
+
+        choosePartner(c, row) {
+          c.partner = window.enrolmentSettingsLogic.partnerFromRow(row);
+        },
+
+        partnerIssue(c) {
+          return window.enrolmentSettingsLogic.partnerProblem(c, this.layoutClasses());
         },
 
         // ── Plans ─────────────────────────────────────────────────────

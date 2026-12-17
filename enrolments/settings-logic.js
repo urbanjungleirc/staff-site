@@ -129,6 +129,7 @@ export function blankForm() {
     public: { date: '', time: '08:00' },
     closes: { date: '', time: '21:00' },
     hold_minutes: String(HOLD_MINUTES_DEFAULT),
+    mid_term_online: false,
     waiver_url: '',
     confirmation_email_copy: '',
     plan_one_id: '',
@@ -145,6 +146,7 @@ const classToForm = (c) => ({
   second_session_price: centsToDollars(c.second_session_price_cents),
   two_session: c.two_session === true,
   second_session_classes: [...(c.second_session_classes ?? [])],
+  partner: c.partner ? { ...c.partner } : null,
 });
 
 /** A saved term (Worker shape) → the form. */
@@ -158,6 +160,7 @@ export function termToForm(term) {
     public: splitLocal(term.public_opens_at),
     closes: splitLocal(term.enrolment_closes_at),
     hold_minutes: String(term.hold_minutes ?? HOLD_MINUTES_DEFAULT),
+    mid_term_online: term.mid_term_online === true,
     waiver_url: term.waiver_url ?? '',
     confirmation_email_copy: term.confirmation_email_copy ?? '',
     plan_one_id: term.plan_one?.id ?? '',
@@ -210,6 +213,9 @@ export function formToPayload(form) {
       second = dollarsToCents(c.second_session_price);
       if (second === null) errors.push(`${c.class_name}: the second-session price is not an amount in dollars.`);
     }
+    if (c.two_session && !c.partner) {
+      errors.push(`${c.class_name}: choose its partner session — a two-session class needs one.`);
+    }
     return {
       class_name: c.class_name,
       location_name: c.location_name ?? null,
@@ -217,6 +223,7 @@ export function formToPayload(form) {
       second_session_price_cents: second,
       two_session: c.two_session === true,
       second_session_classes: c.two_session ? [] : [...c.second_session_classes],
+      partner: c.two_session && c.partner ? { ...c.partner } : null,
     };
   });
 
@@ -235,6 +242,7 @@ export function formToPayload(form) {
       term_ends_on: form.term_ends_on,
       ...times,
       hold_minutes: hold,
+      mid_term_online: form.mid_term_online === true,
       waiver_url: blankToNull(form.waiver_url),
       confirmation_email_copy: blankToNull(form.confirmation_email_copy),
       plan_one_id: blankToNull(form.plan_one_id),
@@ -247,9 +255,12 @@ export function formToPayload(form) {
 
 // ── Classes ──────────────────────────────────────────────────────────────
 
-/** Add a Clubworx class to the chosen list, or remove it (and any exception naming it). */
-export function toggleChosenClass(chosen, clubworxClass) {
-  const name = clubworxClass.name;
+/**
+ * Add a Clubworx class to the chosen list by name, or remove it (and any
+ * exception naming it). A session row on any day picks its class: pass
+ * `row.class_name`.
+ */
+export function toggleChosenClass(chosen, name) {
   if (chosen.some((c) => c.class_name === name)) {
     return chosen
       .filter((c) => c.class_name !== name)
@@ -262,10 +273,174 @@ export function toggleChosenClass(chosen, clubworxClass) {
     second_session_price: '',
     two_session: false,
     second_session_classes: [],
+    partner: null,
   }];
+}
+
+// ── The Clubworx class list, laid out like the timetable (vouchers#157) ──
+
+/** Monday first, as the timetable reads. */
+const TIMETABLE_DAYS = [...DAYS.slice(1), DAYS[0]];
+const dayRank = (weekday) => {
+  const i = TIMETABLE_DAYS.indexOf(weekday);
+  return i === -1 ? TIMETABLE_DAYS.length : i;
+};
+const bySlot = (a, b) => dayRank(a.weekday) - dayRank(b.weekday)
+  || String(a.start_time).localeCompare(String(b.start_time));
+
+/**
+ * The Worker's classes (`{name, sessions:[{weekday, start_time, location_name}]}`)
+ * → one entry per weekday that has sessions, Monday first, each day's session
+ * groups sorted by start time (then class name, then location). A class that
+ * runs on several days appears under each of them. Every row carries its
+ * `class_name`, so ticking any row can pick the class.
+ *
+ * `location` (null for All) and `search` (part of a class name, any case)
+ * narrow the list; both must match. Days left empty are dropped.
+ *
+ * @returns {{weekday: string, sessions: object[]}[]}
+ */
+export function groupSessionsByWeekday(classes, { location = null, search = '' } = {}) {
+  const needle = String(search ?? '').trim().toLowerCase();
+  if (location === ALL_LOCATIONS) location = null;
+  const rows = [];
+  for (const c of classes ?? []) {
+    if (needle && !String(c.name).toLowerCase().includes(needle)) continue;
+    for (const s of c.sessions ?? []) {
+      if (location && (s.location_name ?? null) !== location) continue;
+      const row = { ...s, class_name: c.name, location_name: s.location_name ?? null };
+      rows.push({ ...row, key: partnerKey(partnerFromRow(row)) });
+    }
+  }
+  rows.sort((a, b) => bySlot(a, b)
+    || a.class_name.localeCompare(b.class_name)
+    || String(a.location_name ?? '').localeCompare(String(b.location_name ?? '')));
+  const days = [];
+  for (const row of rows) {
+    const last = days[days.length - 1];
+    if (last && last.weekday === row.weekday) last.sessions.push(row);
+    else days.push({ weekday: row.weekday, sessions: [row] });
+  }
+  return days;
+}
+
+/** A session row under its weekday heading → "4:00 pm · Squad Space". */
+export function slotLabel(session) {
+  return [clock(session.start_time), session.location_name].filter(Boolean).join(' · ');
+}
+
+/** The chip that shows every location; the default. */
+export const ALL_LOCATIONS = 'All';
+
+/** Location chips: All, then each location the term's sessions are at, A–Z. */
+export function locationChips(classes) {
+  const names = new Set();
+  for (const c of classes ?? []) {
+    for (const s of c.sessions ?? []) if (s.location_name) names.add(s.location_name);
+  }
+  return [ALL_LOCATIONS, ...[...names].sort((a, b) => a.localeCompare(b))];
+}
+
+/** What to say when the chip and search together hide every class. */
+export function emptyFilterMessage({ location = null, search = '' } = {}) {
+  const at = location && location !== ALL_LOCATIONS ? location : null;
+  const text = String(search ?? '').trim();
+  if (at && text) return `No classes at ${at} match "${text}". Clear the search or choose All.`;
+  if (text) return `No classes match "${text}". Clear the search to see them all.`;
+  if (at) return `No classes at ${at}. Choose All to see them all.`;
+  return 'No classes to show.';
+}
+
+/**
+ * The chosen classes sorted by their first weekly session (Monday first, then
+ * start time), read from the loaded Clubworx list. Classes not in that list
+ * (e.g. nothing loaded yet) keep their order, after the rest. Returns the same
+ * objects, so the cards still edit the form.
+ */
+export function chosenInTimetableOrder(chosen, classes) {
+  const first = new Map();
+  for (const c of classes ?? []) {
+    const earliest = [...(c.sessions ?? [])].sort(bySlot)[0];
+    if (earliest) first.set(c.name, earliest);
+  }
+  return (chosen ?? [])
+    .map((c, i) => ({ c, i, slot: first.get(c.class_name) }))
+    .sort((a, b) => {
+      if (a.slot && b.slot) return bySlot(a.slot, b.slot) || a.c.class_name.localeCompare(b.c.class_name);
+      if (a.slot || b.slot) return a.slot ? -1 : 1;
+      return a.i - b.i;
+    })
+    .map(({ c }) => c);
+}
+
+/**
+ * The class list to lay out: what was just read from Clubworx, or — when this
+ * page has not read it — the saved term's session groups (`saved_classes`,
+ * same shape, from the Worker), so cards and the partner picker still follow
+ * the timetable.
+ */
+export function classesForLayout(clubworxClasses, savedTerm) {
+  if (clubworxClasses?.length) return clubworxClasses;
+  return savedTerm?.saved_classes ?? [];
+}
+
+// ── Partner session of a two-session class (vouchers#160) ────────────────
+
+/** A row of groupSessionsByWeekday → the partner the Worker stores. */
+export function partnerFromRow(row) {
+  return {
+    class_name: row.class_name,
+    weekday: row.weekday,
+    start_time: row.start_time,
+    location_name: row.location_name ?? null,
+  };
+}
+
+/** A session group's id in the grouped list (a row's `key`, and a partner's); '' for none. */
+export function partnerKey(partner) {
+  if (!partner) return '';
+  return `${partner.class_name}|${partner.weekday}|${partner.start_time}|${partner.location_name ?? ''}`;
+}
+
+/** "Punks in the Gym · Thursday 4:00 pm · Squad Space" */
+export function partnerLabel(partner) {
+  if (!partner) return 'Choose the partner session';
+  return [partner.class_name, `${partner.weekday} ${clock(partner.start_time)}`, partner.location_name]
+    .filter(Boolean).join(' · ');
+}
+
+/**
+ * What is wrong with a class's partner, in words, or null. Checked against the
+ * loaded class list only when there is one (the Worker re-checks on save).
+ */
+export function partnerProblem(chosenClass, classes) {
+  if (!chosenClass?.two_session) return null;
+  if (!chosenClass.partner) return 'Choose the partner session — this class can’t be saved without one.';
+  if (!classes?.length) return null;
+  const key = partnerKey(chosenClass.partner);
+  const found = groupSessionsByWeekday(classes).some((day) => day.sessions.some((s) => s.key === key));
+  return found ? null : `${partnerLabel(chosenClass.partner)} is not in the sessions read for this term — choose another.`;
 }
 
 /** Classes that may be offered as another class's second-session exception. */
 export function exceptionCandidates(chosen, className) {
   return chosen.map((c) => c.class_name).filter((n) => n !== className);
 }
+
+// ── Saved sessions (vouchers#156) ────────────────────────────────────────
+
+const PERTH_OFFSET_MS = 8 * 60 * 60 * 1000; // Perth has no daylight saving.
+
+/**
+ * The line beside "Reload classes from Clubworx": when the Worker last read the
+ * term's sessions from Clubworx (it does so on every save), in Perth time.
+ * `savedTerm` is the Worker's saved term, or null for a term not yet created.
+ */
+export function classesReadLabel(savedTerm) {
+  if (!savedTerm) return 'Classes are read from Clubworx when you save the term.';
+  const t = Date.parse(savedTerm.classes_read_at ?? '');
+  if (Number.isNaN(t)) return 'Classes not read from Clubworx yet — save the term to read them.';
+  const local = new Date(t + PERTH_OFFSET_MS).toISOString().slice(0, 16);
+  return `Classes read from Clubworx: ${perthLabel(local)}`;
+}
+
