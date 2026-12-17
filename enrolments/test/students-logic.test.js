@@ -8,6 +8,7 @@ import {
   studentToForm,
   problemsText,
   sourceLabel,
+  savedMessage,
 } from '../students-logic.js';
 
 // The current-student page (enrolments/students.html) drives the Worker's
@@ -102,4 +103,30 @@ test('problemsText', () => {
 test('sourceLabel', () => {
   expect(sourceLabel('import')).toBe('From Clubworx');
   expect(sourceLabel('manual')).toBe('Added by hand');
+});
+
+// The Worker's contact lookup after a manual add or fix (vouchers#162):
+// lookup is null when staff typed the key, else { result, email? }.
+describe('savedMessage — the lookup result, coloured by severity', () => {
+  test.each([
+    ['added', null, 'ok', 'Added Leo Smith.'],
+    ['fixed', null, 'ok', 'Fixed Leo Smith.'],
+    ['added', { result: 'found' }, 'ok', 'Added Leo Smith and found their Clubworx contact.'],
+    ['fixed', { result: 'found' }, 'ok', 'Fixed Leo Smith and found their Clubworx contact.'],
+    ['added', { result: 'no_match' }, 'warn',
+      'Added Leo Smith. No Clubworx contact called Leo Smith. Check the spelling, or add them in Clubworx and save again.'],
+    ['fixed', { result: 'email_differs', email: 'other@example.com' }, 'warn',
+      "Fixed Leo Smith. Leo Smith is in Clubworx with other@example.com. If that's the parent's address, change it here and save again."],
+    ['added', { result: 'several' }, 'error',
+      "Added Leo Smith. Several Clubworx contacts are called Leo Smith, so we can't tell which. Enrol this child at the desk."],
+    ['added', { result: 'unavailable' }, 'warn',
+      "Added Leo Smith. Couldn't reach Clubworx; the student is saved, try saving again."],
+  ])('%s, %j', (verb, lookup, tone, message) => {
+    expect(savedMessage(verb, 'Leo Smith', lookup)).toEqual({ tone, message });
+  });
+
+  test('an unknown result still says the row was saved, amber', () => {
+    expect(savedMessage('added', 'Leo Smith', { result: 'something_new' }))
+      .toEqual({ tone: 'warn', message: 'Added Leo Smith. No Clubworx contact key was found.' });
+  });
 });
