@@ -125,11 +125,15 @@ describe('form ↔ term', () => {
       plans_start_on: '2027-01-19',
       classes: [
         {
+          id: 'c1', display_name: 'Stone Monkeys', ages: null, description: null, sort_order: 0,
+          invitation_only: false, non_refundable_fee_cents: 5000,
           class_name: 'Stone Monkeys', location_name: null, term_price_cents: 25000,
           second_session_price_cents: 15050, two_session: false, second_session_classes: ['Team'],
           partner: null,
         },
         {
+          id: 'c2', display_name: 'Team', ages: null, description: null, sort_order: 0,
+          invitation_only: false, non_refundable_fee_cents: 5000,
           class_name: 'Team', location_name: null, term_price_cents: 48000,
           second_session_price_cents: null, two_session: true, second_session_classes: [],
           partner: { class_name: 'Punks in the Gym', weekday: 'Thursday', start_time: '16:00', location_name: 'Squad Space' },
@@ -177,6 +181,8 @@ describe('choosing classes', () => {
   test('toggling a Clubworx class adds it with blank prices, and toggling again removes it', () => {
     const added = toggleChosenClass([], wombats.name);
     expect(added).toEqual([{
+      id: null, key: expect.any(String), display_name: 'Wombats', ages: '', description: '', sort_order: '',
+      invitation_only: false, fee: '50.00',
       class_name: 'Wombats', location_name: null, term_price: '', second_session_price: '',
       two_session: false, second_session_classes: [], partner: null,
     }]);

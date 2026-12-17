@@ -139,7 +139,18 @@ export function blankForm() {
   };
 }
 
+/** The non-refundable fee a new option starts with (vouchers#169). */
+export const NON_REFUNDABLE_FEE_DEFAULT = '50.00';
+
 const classToForm = (c) => ({
+  // An enrolment option (vouchers#169): what parents buy, pointing at one Clubworx class.
+  id: c.id ?? null,
+  display_name: c.display_name ?? c.class_name,
+  ages: c.ages ?? '',
+  description: c.description ?? '',
+  sort_order: c.sort_order === null || c.sort_order === undefined ? '' : String(c.sort_order),
+  invitation_only: c.invitation_only === true,
+  fee: centsToDollars(c.non_refundable_fee_cents ?? 5000),
   class_name: c.class_name,
   location_name: c.location_name ?? null,
   term_price: centsToDollars(c.term_price_cents),
@@ -206,17 +217,33 @@ export function formToPayload(form) {
   }
 
   const classes = form.classes.map((c) => {
+    const displayName = String(c.display_name ?? '').trim() || c.class_name;
+    const label = displayName;
     const price = dollarsToCents(c.term_price);
-    if (price === null) errors.push(`${c.class_name}: enter the term price in dollars.`);
+    if (price === null) errors.push(`${label}: enter the term price in dollars.`);
     let second = null;
     if (!c.two_session && String(c.second_session_price ?? '').trim() !== '') {
       second = dollarsToCents(c.second_session_price);
-      if (second === null) errors.push(`${c.class_name}: the second-session price is not an amount in dollars.`);
+      if (second === null) errors.push(`${label}: the second-session price is not an amount in dollars.`);
     }
     if (c.two_session && !c.partner) {
-      errors.push(`${c.class_name}: choose its partner session — a two-session class needs one.`);
+      errors.push(`${label}: choose its partner session — a two-session class needs one.`);
     }
+    const feeText = String(c.fee ?? '').trim();
+    const fee = feeText === '' ? 5000 : dollarsToCents(feeText);
+    if (fee === null) errors.push(`${label}: the non-refundable fee is not an amount in dollars.`);
+    const orderText = String(c.sort_order ?? '').trim();
+    const sortOrder = orderText === '' ? 0 : (/^-?\d+$/.test(orderText) ? Number(orderText) : null);
+    if (sortOrder === null) errors.push(`${label}: the sort order must be a whole number.`);
+    const textOrNull = (v) => (String(v ?? '').trim() === '' ? null : String(v).trim());
     return {
+      ...(c.id ? { id: c.id } : {}),
+      display_name: displayName,
+      ages: textOrNull(c.ages),
+      description: textOrNull(c.description),
+      sort_order: sortOrder,
+      invitation_only: c.invitation_only === true,
+      non_refundable_fee_cents: fee,
       class_name: c.class_name,
       location_name: c.location_name ?? null,
       term_price_cents: price,
@@ -226,6 +253,14 @@ export function formToPayload(form) {
       partner: c.two_session && c.partner ? { ...c.partner } : null,
     };
   });
+
+  // Display names are unique in a term (the Worker refuses a repeat, any case).
+  const seenNames = new Set();
+  for (const c of classes) {
+    const key = c.display_name.toLowerCase();
+    if (seenNames.has(key)) errors.push(`"${c.display_name}" is the name of two options — give each option its own name.`);
+    seenNames.add(key);
+  }
 
   if (form.plan_one_id && form.plan_one_id === form.plan_two_id) {
     errors.push('The 1-session and 2-session plans must be two different plans.');
@@ -266,15 +301,54 @@ export function toggleChosenClass(chosen, name) {
       .filter((c) => c.class_name !== name)
       .map((c) => ({ ...c, second_session_classes: c.second_session_classes.filter((n) => n !== name) }));
   }
-  return [...chosen, {
-    class_name: name,
+  return [...chosen, newOption(name, name)];
+}
+
+let newOptionSeq = 0;
+
+/** A new enrolment option on a Clubworx class (vouchers#169); `key` tells unsaved cards apart. */
+function newOption(className, displayName) {
+  newOptionSeq += 1;
+  return {
+    id: null,
+    key: `new-${newOptionSeq}`,
+    display_name: displayName,
+    ages: '',
+    description: '',
+    sort_order: '',
+    invitation_only: false,
+    fee: NON_REFUNDABLE_FEE_DEFAULT,
+    class_name: className,
     location_name: null,
     term_price: '',
     second_session_price: '',
     two_session: false,
     second_session_classes: [],
     partner: null,
-  }];
+  };
+}
+
+/** A card's stable key: the option's id, or the key it was given when added. */
+export const optionKey = (option) => option.id ?? option.key;
+
+/**
+ * Another option on a Clubworx class already chosen (e.g. Team beside Punks,
+ * both on "Punks in the Gym & Team"). Its name starts blank for staff to fill in.
+ */
+export function addOption(chosen, className) {
+  return [...chosen, newOption(className, '')];
+}
+
+/**
+ * Remove one option. Exceptions naming its Clubworx class go only when no
+ * other option on that class is left.
+ */
+export function removeOption(chosen, option) {
+  const rest = chosen.filter((c) => c !== option);
+  if (rest.some((c) => c.class_name === option.class_name)) return rest;
+  return rest.map((c) => ({
+    ...c, second_session_classes: c.second_session_classes.filter((n) => n !== option.class_name),
+  }));
 }
 
 // ── The Clubworx class list, laid out like the timetable (vouchers#157) ──
@@ -424,7 +498,7 @@ export function partnerProblem(chosenClass, classes) {
 
 /** Classes that may be offered as another class's second-session exception. */
 export function exceptionCandidates(chosen, className) {
-  return chosen.map((c) => c.class_name).filter((n) => n !== className);
+  return [...new Set(chosen.map((c) => c.class_name))].filter((n) => n !== className);
 }
 
 // ── Saved sessions (vouchers#156) ────────────────────────────────────────
