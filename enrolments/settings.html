@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=5';
+    import * as logic from './settings-logic.js?v=6';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     window.enrolmentSettingsLogic = logic;
@@ -325,7 +325,7 @@
                 <div class="field-label" x-text="day.weekday"></div>
                 <div class="grid sm:grid-cols-2 gap-2">
                   <template x-for="s in day.sessions" :key="s.key">
-                    <button type="button" class="pick-row" :class="isChosen(s.class_name) && 'on'" @click="toggleClass(s)">
+                    <button type="button" class="pick-row" :class="isChosen(s.class_name) && 'on'" @click="toggleClass(s.class_name)">
                       <span>
                         <span class="block font-semibold text-sm text-neutral-800" x-text="s.class_name"></span>
                         <span class="block text-xs text-neutral-500" x-text="slotText(s)"></span>
@@ -387,7 +387,7 @@
                       </template>
                     </div>
                   </div>
-                  <p x-show="partnerIssue(c)" class="text-xs mt-1 text-amber-700" x-text="partnerIssue(c)"></p>
+                  <p x-show="partnerIssue(c)" class="text-xs mt-1 text-rose-700" x-text="partnerIssue(c)"></p>
                 </div>
                 <div class="mt-3" x-show="!c.two_session && candidates(c.class_name).length">
                   <span class="field-label">Also allowed as a second session</span>
@@ -515,7 +515,7 @@
               x-text="form.mid_term_online
                 ? 'Families can join online after the term starts, while a session at least an hour ahead remains. They are booked into every session left.'
                 : 'Off: a class closes online an hour before its first session of the term.'"></p>
-            <p class="text-xs text-sky-700 mt-1" x-show="priceNote()" x-text="'Price when joining mid-term: ' + priceNote()"></p>
+            <p class="text-xs text-sky-700 mt-1" x-show="listPriceNote" x-text="'Price when joining mid-term: ' + listPriceNote"></p>
           </div>
           <div class="mt-5">
             <span class="field-label">Confirmation email wording</span>
@@ -550,7 +550,7 @@
     const REQUIRED_LOGIC = ['blankForm', 'termToForm', 'formToPayload', 'toggleChosenClass',
       'exceptionCandidates', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST',
       'groupSessionsByWeekday', 'locationChips', 'emptyFilterMessage', 'chosenInTimetableOrder', 'slotLabel',
-      'ALL_LOCATIONS', 'classesReadLabel', 'priceNote', 'classesForLayout', 'partnerFromRow', 'partnerKey',
+      'ALL_LOCATIONS', 'classesReadLabel', 'classesForLayout', 'partnerFromRow', 'partnerKey',
       'partnerLabel', 'partnerProblem'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
@@ -578,13 +578,13 @@
         terms: [],
         savedTerm: null,
         form: null,
-        listPriceNote: null, // the Worker's price note, sent with the term list (vouchers#159)
+        listPriceNote: null, // the Worker's price note, served once with the term list (vouchers#159)
 
         clubworxClasses: [],
         classesLoading: false,
         classesError: '',
         classesTruncated: false,
-        classLocation: 'All',
+        classLocation: null, // ALL_LOCATIONS once the logic is checked (init)
         classSearch: '',
 
         plans: [],
@@ -632,6 +632,7 @@
           }
           this.form = logic.blankForm();
           this.checklist = logic.PLAN_CHECKLIST;
+          this.classLocation = logic.ALL_LOCATIONS;
 
           if (IS_LOCAL) {
             const hash = window.location.hash.slice(1);
@@ -666,9 +667,6 @@
           this.saved = '';
         },
 
-        priceNote() {
-          return window.enrolmentSettingsLogic.priceNote(this.savedTerm, this.listPriceNote);
-        },
 
         newTerm() {
           this.savedTerm = null;
@@ -744,12 +742,12 @@
           return this.form.classes.some((c) => c.class_name === name);
         },
 
-        toggleClass(c) {
-          this.form.classes = window.enrolmentSettingsLogic.toggleChosenClass(this.form.classes, c);
+        toggleClass(name) {
+          this.form.classes = window.enrolmentSettingsLogic.toggleChosenClass(this.form.classes, name);
         },
 
         removeClass(name) {
-          this.form.classes = window.enrolmentSettingsLogic.toggleChosenClass(this.form.classes, { name });
+          this.toggleClass(name);
         },
 
         candidates(name) {
