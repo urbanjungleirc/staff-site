@@ -672,12 +672,14 @@ export function classesReadLabel(savedTerm) {
 
 /**
  * A warning, in words, when "Plans start on" is later than the term's first
- * class, or null. The first class is the earliest saved session of the chosen
- * classes (`savedClasses` = the saved term's `saved_classes`); before sessions
+ * class, or null. The first class is the earliest session of the term's
+ * options, their pairs and add-ons: of the sessions read from Clubworx on this
+ * page and not yet saved (`readClasses`) when there are any, else of the saved
+ * ones (`savedClasses` = the saved term's `saved_classes`); before sessions
  * are read it is the first day of term. Our own date only — the Clubworx
  * plan's start date is not read. Never blocks saving.
  */
-export function lateStartWarning(form, savedClasses) {
+export function lateStartWarning(form, savedClasses, readClasses) {
   const plans = form?.plans_start_on;
   if (!isRealDay(plans)) return null;
   // The options' classes, and the classes of their pairs' sessions (vouchers#171).
@@ -694,7 +696,7 @@ export function lateStartWarning(form, savedClasses) {
     }
   }
   const counts = (c, s) => chosen.has(c.name) || (addonDays.get(c.name)?.has(s.weekday) ?? false);
-  const firsts = (savedClasses ?? [])
+  const firsts = classesForLayout(readClasses, { saved_classes: savedClasses })
     .flatMap((c) => (c.sessions ?? []).filter((s) => counts(c, s)).map((s) => s.first_date))
     .filter(isRealDay)
     .sort();

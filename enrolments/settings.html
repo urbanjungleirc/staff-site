@@ -983,9 +983,10 @@
         },
 
         // "Plans start on" later than the first class (vouchers#168): the earliest
-        // saved session of the chosen classes, else the first day of term.
+        // session of the options — read from Clubworx on this page, else saved —
+        // else the first day of term.
         lateStart() {
-          return window.enrolmentSettingsLogic.lateStartWarning(this.form, this.savedTerm?.saved_classes);
+          return window.enrolmentSettingsLogic.lateStartWarning(this.form, this.savedTerm?.saved_classes, this.clubworxClasses);
         },
 
         // What was read from Clubworx on this page, else the saved term's session groups.
