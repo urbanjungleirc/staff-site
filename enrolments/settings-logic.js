@@ -247,9 +247,13 @@ export function formToPayload(form) {
 
 // ── Classes ──────────────────────────────────────────────────────────────
 
-/** Add a Clubworx class to the chosen list, or remove it (and any exception naming it). */
+/**
+ * Add a Clubworx class to the chosen list, or remove it (and any exception
+ * naming it). Takes a class (`{name}`) or any one of its session rows from
+ * groupSessionsByWeekday (`{class_name}`) — a row on any day picks the class.
+ */
 export function toggleChosenClass(chosen, clubworxClass) {
-  const name = clubworxClass.name;
+  const name = clubworxClass.class_name ?? clubworxClass.name;
   if (chosen.some((c) => c.class_name === name)) {
     return chosen
       .filter((c) => c.class_name !== name)
@@ -263,6 +267,106 @@ export function toggleChosenClass(chosen, clubworxClass) {
     two_session: false,
     second_session_classes: [],
   }];
+}
+
+// ── The Clubworx class list, laid out like the timetable (vouchers#157) ──
+
+/** Monday first, as the timetable reads. */
+const TIMETABLE_DAYS = [...DAYS.slice(1), DAYS[0]];
+const dayRank = (weekday) => {
+  const i = TIMETABLE_DAYS.indexOf(weekday);
+  return i === -1 ? TIMETABLE_DAYS.length : i;
+};
+const bySlot = (a, b) => dayRank(a.weekday) - dayRank(b.weekday)
+  || String(a.start_time).localeCompare(String(b.start_time));
+
+/**
+ * The Worker's classes (`{name, sessions:[{weekday, start_time, location_name}]}`)
+ * → one entry per weekday that has sessions, Monday first, each day's session
+ * groups sorted by start time (then class name, then location). A class that
+ * runs on several days appears under each of them. Every row carries its
+ * `class_name`, so ticking any row can pick the class.
+ *
+ * `location` (null for All) and `search` (part of a class name, any case)
+ * narrow the list; both must match. Days left empty are dropped.
+ *
+ * @returns {{weekday: string, sessions: object[]}[]}
+ */
+export function groupSessionsByWeekday(classes, { location = null, search = '' } = {}) {
+  const needle = String(search ?? '').trim().toLowerCase();
+  if (location === ALL_LOCATIONS) location = null;
+  const rows = [];
+  for (const c of classes ?? []) {
+    if (needle && !String(c.name).toLowerCase().includes(needle)) continue;
+    for (const s of c.sessions ?? []) {
+      if (location && (s.location_name ?? null) !== location) continue;
+      rows.push({
+        ...s,
+        class_name: c.name,
+        location_name: s.location_name ?? null,
+        key: `${c.name}|${s.weekday}|${s.start_time}|${s.location_name ?? ''}`,
+      });
+    }
+  }
+  rows.sort((a, b) => bySlot(a, b)
+    || a.class_name.localeCompare(b.class_name)
+    || String(a.location_name ?? '').localeCompare(String(b.location_name ?? '')));
+  const days = [];
+  for (const row of rows) {
+    const last = days[days.length - 1];
+    if (last && last.weekday === row.weekday) last.sessions.push(row);
+    else days.push({ weekday: row.weekday, sessions: [row] });
+  }
+  return days;
+}
+
+/** A session row under its weekday heading → "4:00 pm · Squad Space". */
+export function slotLabel(session) {
+  return [clock(session.start_time), session.location_name].filter(Boolean).join(' · ');
+}
+
+/** The chip that shows every location; the default. */
+export const ALL_LOCATIONS = 'All';
+
+/** Location chips: All, then each location the term's sessions are at, A–Z. */
+export function locationChips(classes) {
+  const names = new Set();
+  for (const c of classes ?? []) {
+    for (const s of c.sessions ?? []) if (s.location_name) names.add(s.location_name);
+  }
+  return [ALL_LOCATIONS, ...[...names].sort((a, b) => a.localeCompare(b))];
+}
+
+/** What to say when the chip and search together hide every class. */
+export function emptyFilterMessage({ location = null, search = '' } = {}) {
+  const at = location && location !== ALL_LOCATIONS ? location : null;
+  const text = String(search ?? '').trim();
+  if (at && text) return `No classes at ${at} match "${text}". Clear the search or choose All.`;
+  if (text) return `No classes match "${text}". Clear the search to see them all.`;
+  if (at) return `No classes at ${at}. Choose All to see them all.`;
+  return 'No classes to show.';
+}
+
+/**
+ * The chosen classes sorted by their first weekly session (Monday first, then
+ * start time), read from the loaded Clubworx list. Classes not in that list
+ * (e.g. nothing loaded yet) keep their order, after the rest. Returns the same
+ * objects, so the cards still edit the form.
+ */
+export function chosenInTimetableOrder(chosen, classes) {
+  const first = new Map();
+  for (const c of classes ?? []) {
+    const earliest = [...(c.sessions ?? [])].sort(bySlot)[0];
+    if (earliest) first.set(c.name, earliest);
+  }
+  return (chosen ?? [])
+    .map((c, i) => ({ c, i, slot: first.get(c.class_name) }))
+    .sort((a, b) => {
+      if (a.slot && b.slot) return bySlot(a.slot, b.slot) || a.c.class_name.localeCompare(b.c.class_name);
+      if (a.slot || b.slot) return a.slot ? -1 : 1;
+      return a.i - b.i;
+    })
+    .map(({ c }) => c);
 }
 
 /** Classes that may be offered as another class's second-session exception. */
