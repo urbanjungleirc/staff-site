@@ -380,7 +380,7 @@ function addonsToPayload(label, addons, errors) {
     if (!name) errors.push(`${label}: give each add-on a name.`);
     const at = `${label}: ${name || 'an add-on'} —`;
     if (name && !String(a.class_name ?? '').trim()) errors.push(`${at} choose the Clubworx class it books.`);
-    if (name && (a.weekdays ?? []).length === 0) errors.push(`${at} tick at least one weekday.`);
+    if (name && (a.weekdays ?? []).length === 0) errors.push(`${at} choose the session it books.`);
     const price = dollarsToCents(a.price);
     if (name && price === null) errors.push(`${at} enter its price in dollars.`);
     const fee = feeOverrideCents(a.fee, `${at} the non-refundable fee is not an amount in dollars.`, name ? errors : []);
@@ -689,12 +689,34 @@ export function addonWeekdays(className, classes) {
  */
 export function addonProblem(addon, classes) {
   if (!String(addon?.class_name ?? '').trim()) return 'Choose the Clubworx class it books.';
-  if (!(addon.weekdays ?? []).length) return 'Tick at least one weekday.';
+  if (!(addon.weekdays ?? []).length) return 'Choose the session it books.';
   if (!classes?.length) return null;
   const runs = addonWeekdays(addon.class_name, classes);
   if (addon.weekdays.some((d) => runs.includes(d))) return null;
   const days = TIMETABLE_DAYS.filter((d) => addon.weekdays.includes(d)).join(' or ');
-  return `${addon.class_name} has no sessions on ${days} in the sessions read for this term — choose other days.`;
+  return `${addon.class_name} has no sessions on ${days} in the sessions read for this term — choose another session.`;
+}
+
+/**
+ * The add-on with the class picked in the class picker under `weekday`: that
+ * pick is the day it books (vouchers#189), so there is no separate day choice.
+ * A pick under a heading that is not a day ("Saved choice", "No sessions this
+ * term") keeps the saved days of the same class, and clears them for another.
+ */
+export function chooseAddonSession(addon, className, weekday) {
+  const weekdays = TIMETABLE_DAYS.includes(weekday)
+    ? [weekday]
+    : (addon.class_name === className ? [...(addon.weekdays ?? [])] : []);
+  return { ...addon, class_name: className, weekdays };
+}
+
+/** What the add-on books, e.g. "Friday 7:00 pm"; its saved days before sessions are read; '' when unchosen. */
+export function addonWhen(addon, classes) {
+  const days = addon?.weekdays ?? [];
+  if (!addon?.class_name || !days.length) return '';
+  const c = (classes ?? []).find((x) => x.name === addon.class_name);
+  const read = [...(c?.sessions ?? [])].filter((x) => days.includes(x.weekday)).sort(bySlot).map(sessionWhen);
+  return read.length ? [...new Set(read)].join(' · ') : TIMETABLE_DAYS.filter((d) => days.includes(d)).join(' · ');
 }
 
 /**

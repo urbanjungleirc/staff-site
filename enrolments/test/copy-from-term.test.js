@@ -108,7 +108,7 @@ describe('pairs and add-ons whose sessions are missing, after the read', () => {
 
   test('each missing pair and add-on is named with its option and what is missing', () => {
     expect(copyProblems(copyToForm(COPY), READ)).toEqual([
-      'Stone Monkeys — add-on Team Development: Punks in the Gym has no sessions on Friday in the sessions read for this term — choose other days.',
+      'Stone Monkeys — add-on Team Development: Punks in the Gym has no sessions on Friday in the sessions read for this term — choose another session.',
       'Team — pair Team · Tuesday 5:00 pm · Main + Team · Thursday 5:00 pm · Main: '
         + 'Team · Thursday 5:00 pm · Main is not in the sessions read for this term — choose another.',
     ]);
