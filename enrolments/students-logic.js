@@ -1,4 +1,4 @@
-// Pure helpers for enrolments/students.html — the current-student list
+// Pure helpers for enrolments/students.html — the priority list
 // (vouchers#145, spec vouchers#143). Wording for the import's progress and
 // preview, and the add/fix form rules. The Worker re-checks everything.
 

@@ -391,7 +391,7 @@ enrolments/              - term-class enrolments, staff side (spec vouchers#143)
                           term (windows, hold length, waiver link, enrolment
                           options, pairs and add-ons with their prices, the two
                           $0 Clubworx plans), students.html keeps
-                          the current-student list (import from Clubworx, manual
+                          the priority list (import from Clubworx, manual
                           rows). All data from the payments Worker
                           (/v1/staff/enrolments/...) via the payments proxy. Own
                           test runner: enrolments/package.json (vitest).
@@ -428,7 +428,7 @@ enrolments/settings-logic.js - term form <-> Worker body, pure and unit tested: 
                           else saved, else the first day of term); and a new
                           term's copy of the latest term's options, pairs and
                           add-ons (vouchers#176).
-enrolments/students-logic.js - the current-student list's rules, pure and unit
+enrolments/students-logic.js - the priority list's rules, pure and unit
                           tested: import progress, time left and pause between
                           steps, the preview headline, manual-row checks, and the
                           source label (import / manual).

@@ -11,6 +11,8 @@ export const FILTERS = [
   { key: 'held', label: 'Held' },
   { key: 'paid', label: 'Paid' },
   { key: 'refunded', label: 'Refunded' },
+  // Children whose parent acknowledged an invitation-only option or add-on (vouchers#182).
+  { key: 'invitation', label: 'Invitation only' },
 ];
 
 const BASE = '/v1/staff/enrolments';
