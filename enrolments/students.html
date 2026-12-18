@@ -1,5 +1,5 @@
 <!--
-  Current students — the list that decides who may enrol during a term's
+  Priority list — the list that decides who may enrol during a term's
   priority window.
 
   vouchers#145, spec vouchers#143. Staff import the list from the current
@@ -20,7 +20,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex">
-  <title>Current students - staff portal</title>
+  <title>Priority list - staff portal</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Crect%20width='24'%20height='24'%20rx='6'%20fill='%238b1c23'/%3E%3Cg%20fill='none'%20stroke='%23fff'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='9'%20cy='8'%20r='3'/%3E%3Cpath%20d='M3%2020c0-3.3%202.7-6%206-6s6%202.7%206%206M16%205.5a3%203%200%200%201%200%205.5M18%2014.5c1.8.8%203%202.6%203%205.5'/%3E%3C/g%3E%3C/svg%3E">
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -138,8 +138,9 @@
         </div>
         <div>
           <div class="text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-white/65 leading-none mb-2">Staff Portal</div>
-          <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-white leading-none">Current students</h1>
-          <p class="text-sm text-white/75 mt-2">Who can enrol during a term's priority window: matched on the child's full name and the parent's email.</p>
+          <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-white leading-none"
+            x-text="term ? 'Priority list for ' + term.name : 'Priority list'">Priority list</h1>
+          <p class="text-sm text-white/75 mt-2">Children on this list can enrol before enrolment opens to everyone.</p>
         </div>
       </div>
       <nav class="flex items-center gap-1.5 flex-wrap sm:justify-end">
@@ -327,7 +328,7 @@
             <!-- ── The list ─────────────────────────────────────────── -->
             <section class="panel">
               <div class="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 class="section-title" x-text="'Current students (' + students.length + ')'"></h2>
+                <h2 class="section-title" x-text="'On the list (' + students.length + ')'"></h2>
               </div>
               <p x-show="listMessage" class="mt-3 text-sm px-3 py-2 rounded-lg"
                 :class="{ 'bg-rose-50 text-rose-800': listTone === 'error', 'bg-amber-50 text-amber-800': listTone === 'warn', 'bg-emerald-50 text-emerald-800': listTone === 'ok' }"
@@ -570,7 +571,7 @@
         },
 
         async removeStudent(s) {
-          if (!(await this.askConfirm(`Remove ${s.full_name} from the current-student list?`, 'Remove'))) return;
+          if (!(await this.askConfirm(`Remove ${s.full_name} from the priority list?`, 'Remove'))) return;
           this.rowBusy = true;
           try {
             await this.api(`${this.termPath()}/${encodeURIComponent(s.id)}`, { method: 'DELETE' });

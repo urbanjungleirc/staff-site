@@ -11,7 +11,7 @@ import {
   savedMessage,
 } from '../students-logic.js';
 
-// The current-student page (enrolments/students.html) drives the Worker's
+// The priority-list page (enrolments/students.html) drives the Worker's
 // import in steps and shows its preview; these are its wording and form
 // rules. The shapes below are the Worker's answers as
 // payments-worker/test/enrolment-students.test.js pins them.
