@@ -27,6 +27,8 @@
 }
 .combo-option:hover, .combo-option.active { background: rgba(139, 28, 35, 0.08); color: var(--uj); }
 .combo-option.active { font-weight: 700; }
+/* A heading inside a combo menu (the class picker's weekdays, vouchers#189): bold black, not muted. */
+.combo-group { padding: 10px 10px 2px; font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #111827; }
 
 /* The house date picker (school-booking.html), driven by school-booking/calendar.js. */
 .dp-anchor { position: relative; display: inline-block; }

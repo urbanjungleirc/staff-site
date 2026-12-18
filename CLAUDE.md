@@ -431,9 +431,19 @@ enrolments/settings-logic.js - term form <-> Worker body, pure and unit tested: 
                           one special add-on (vouchers#185: at most one, its
                           class from the card's class picker); the late-start warning ("Plans start on"
                           after the first class: sessions read on the page,
-                          else saved, else the first day of term); and a new
+                          else saved, else the first day of term); a new
                           term's copy of the latest term's options, pairs and
-                          add-ons (vouchers#176).
+                          add-ons (vouchers#176); and layout A (vouchers#189):
+                          each card's heading strip (cardHeading) and the
+                          problem its amber strip names (cardProblem), its
+                          class's sessions as mini-cards Mon→Sun then time
+                          (sessionCards), the term bar's status and one-line
+                          dates in Perth time (termStatus), and the
+                          unsaved-changes comparison behind the sticky bar,
+                          the leave-page warning and Discard (formSnapshot,
+                          formChanged, restoreForm). The page shows one card
+                          open at a time; switching term with unsaved changes
+                          asks in the portal confirm box.
 enrolments/students-logic.js - the priority list's rules, pure and unit
                           tested: import progress, time left and pause between
                           steps, the preview headline, manual-row checks, and the

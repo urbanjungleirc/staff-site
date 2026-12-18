@@ -37,15 +37,17 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=13';
+    import * as logic from './settings-logic.js?v=14';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
+    import * as confirmDialog from './confirm-dialog.js?v=1';
     window.enrolmentSettingsLogic = logic;
     window.enrolmentCalendar = calendar;
     window.enrolmentDatePicker = datePicker;
+    window.enrolmentConfirmDialog = confirmDialog;
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-  <link rel="stylesheet" href="controls.css?v=2">
+  <link rel="stylesheet" href="controls.css?v=3">
   <style>
     [x-cloak] { display: none !important; }
 
@@ -117,16 +119,71 @@
     .tick.on { background: var(--uj); border-color: var(--uj); }
     .tick svg { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 
-    .class-card { border: 1px solid var(--border-soft); border-radius: 14px; padding: 14px 16px; }
+    .pill {
+      display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 10px;
+      font-size: 0.75rem; font-weight: 700; background: #fff; color: #5f5557; white-space: nowrap;
+    }
+    .pill-new { background: #fbeee0; color: #7a3d0c; }
+    .pill-upcoming { background: #e8f1fb; color: #1e4d7a; }
+    .pill-open { background: #e7f4ea; color: #1d6b34; }
+    .pill-closed { background: #eceaea; color: #4b5563; }
+
+    /* Layout A (vouchers#189): term bar, section menu, one card open at a time, unsaved-changes bar. */
+    section[id], article[id] { scroll-margin-top: 16px; }
+    .menu-link {
+      display: block; padding: 7px 12px; border-radius: 10px; font-size: 0.875rem; color: #5f5557; text-align: left;
+    }
+    .menu-link:hover { background: rgba(139, 28, 35, 0.06); color: var(--uj); }
+    .menu-link.on { background: #f3e3e4; color: var(--uj); font-weight: 700; }
+    .menu-card { padding: 5px 12px 5px 26px; font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .menu-card.warn { color: #7a3d0c; }
+    .menu-card.open { color: var(--uj); font-weight: 700; }
+
+    /* No overflow: hidden on the card — it would clip the pickers' menus; the strip rounds itself. */
+    .class-card { border: 1px solid #e2dcdd; border-radius: 14px; }
+    .card-strip {
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; background: #f3e3e4; border-radius: 13px;
+    }
+    .card-strip.is-open { border-radius: 13px 13px 0 0; }
+    .card-strip-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; }
+    .card-strip-text { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+    .card-pos { font-size: 0.8rem; color: var(--uj); font-variant-numeric: tabular-nums; }
+    .card-name { font-size: 1.1rem; font-weight: 700; color: var(--ink-primary); }
+    .card-problem { font-size: 0.8rem; font-weight: 700; }
+    .card-chevron { width: 16px; height: 16px; margin-left: auto; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform 150ms ease; }
+    .card-strip.is-open { background: var(--uj); color: #fff; }
+    .card-strip.is-open .card-pos, .card-strip.is-open .card-name { color: #fff; }
+    .card-strip.is-open .pill { background: rgba(255, 255, 255, 0.18); color: #fff; }
+    .card-strip .pill-invite { background: var(--uj); color: #fff; }
+    .card-strip.is-open .pill-invite { background: #fff; color: var(--uj); }
+    .card-strip.has-problem { background: #fbeee0; color: #7a3d0c; }
+    .card-strip.has-problem .card-pos { color: #7a3d0c; }
+    .card-strip.has-problem .card-name { color: var(--ink-primary); }
+    .card-strip.has-problem.is-open { box-shadow: inset 4px 0 0 var(--uj); }
+    .card-strip.has-problem .pill { background: #fff; color: #5f5557; }
+    .card-strip.has-problem .pill-invite { background: var(--uj); color: #fff; }
     .card-arrow {
-      width: 28px; height: 28px; border-radius: 8px; border: 1px solid rgba(31, 41, 55, 0.15); background: #fff;
+      width: 30px; height: 30px; border-radius: 8px; border: 1px solid rgba(31, 41, 55, 0.15); background: #fff;
       display: inline-flex; align-items: center; justify-content: center; color: var(--ink-secondary);
     }
     .card-arrow:hover:not(:disabled) { border-color: var(--uj); color: var(--uj); }
     .card-arrow:disabled { opacity: 0.35; cursor: default; }
     .card-arrow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .card-strip.is-open:not(.has-problem) .card-arrow { background: transparent; border-color: rgba(255, 255, 255, 0.5); color: #fff; }
+    .card-body { padding: 16px; display: grid; gap: 18px 24px; }
+    @media (min-width: 1024px) { .card-body { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-    /* Combobox — the portal's dropdown (vouchers/index.html). No native <select>. */
+    /* A session this term: weekday in bold black, then its start time (vouchers#189). */
+    .sess {
+      display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d6d0d1; border-radius: 8px;
+      padding: 4px 8px; font-size: 0.8rem; color: #1f2937; background: #fff;
+    }
+    .sess b { font-weight: 800; color: #111; text-transform: uppercase; letter-spacing: 0.02em; }
+
+    .unsaved-bar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #fff;
+      border-top: 1px solid #e2dcdd; box-shadow: 0 -8px 20px -16px rgba(0, 0, 0, 0.4);
+    }
 
     @media (max-width: 720px) {
       .panel { padding: 20px 16px; border-radius: 16px; }
@@ -173,29 +230,65 @@
     <template x-if="!loading && !scriptStale">
       <div class="space-y-5">
 
-        <!-- ── Which term ───────────────────────────────────────────── -->
-        <section class="panel">
-          <div class="flex flex-col sm:flex-row sm:items-end gap-4">
-            <div class="sm:w-80">
-              <span class="field-label">Term</span>
-              <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
-                <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
-                  <span x-text="form.id ? (form.name || 'Untitled term') : 'New term'"></span>
-                  <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-                </button>
-                <div x-show="open" x-transition.origin.top x-cloak class="combo-menu">
-                  <button type="button" role="option" class="combo-option" :class="!form.id && 'active'"
-                    @click="newTerm(); open = false">+ New term</button>
-                  <template x-for="t in terms" :key="t.id">
-                    <button type="button" role="option" class="combo-option" :class="form.id === t.id && 'active'"
-                      @click="openTerm(t.id); open = false">
-                      <span x-text="t.name"></span>
-                      <span class="text-xs text-neutral-400" x-text="t.term_starts_on"></span>
-                    </button>
-                  </template>
-                </div>
+        <!-- ── Term bar (vouchers#189): which term, where enrolment stands, another term ── -->
+        <section class="panel !py-4 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex flex-col items-start sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0">
+            <span class="pill" :class="`pill-${termStatusNow().tone}`" x-text="termStatusNow().label"></span>
+            <div class="min-w-0">
+              <p class="text-xl font-extrabold text-neutral-900 leading-tight"
+                x-text="form.id ? (savedTerm?.name || 'Untitled term') : (form.name.trim() || 'New term')"></p>
+              <p class="text-[0.82rem] text-neutral-600 mt-0.5" x-show="termStatusNow().line" x-text="termStatusNow().line"></p>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+              <button type="button" class="btn btn-quiet" @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="listbox">
+                Open another term
+                <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div x-show="open" x-transition.origin.top x-cloak class="combo-menu !right-auto w-72 max-w-[90vw]" role="listbox">
+                <div x-show="!terms.length" class="px-3 py-2 text-sm text-neutral-500">No saved terms yet.</div>
+                <template x-for="t in terms" :key="t.id">
+                  <button type="button" role="option" class="combo-option" :class="form.id === t.id && 'active'"
+                    :aria-selected="(form.id === t.id).toString()" @click="open = false; switchTerm(t.id)">
+                    <span x-text="t.name"></span>
+                    <span class="text-xs text-neutral-500" x-text="dayText(t.term_starts_on)"></span>
+                  </button>
+                </template>
               </div>
             </div>
+            <button type="button" class="btn btn-primary" @click="setUpNextTerm()">+ Set up next term</button>
+          </div>
+        </section>
+
+        <div class="flex flex-col lg:flex-row lg:items-start gap-5">
+
+        <!-- ── Section menu (vouchers#189): sticky on a wide screen, above the content on a narrow one ── -->
+        <nav aria-label="Sections"
+          class="panel !p-2 flex flex-row flex-wrap lg:flex-col gap-0.5 lg:w-56 shrink-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-auto">
+          <template x-for="s in sectionLinks()" :key="s.id">
+            <div class="contents">
+              <a :href="`#${s.id}`" class="menu-link" :class="activeSection === s.id && 'on'"
+                @click.prevent="goTo(s.id)" x-text="s.label"></a>
+              <template x-if="s.id === 'sec-classes'">
+                <div class="hidden lg:block">
+                  <template x-for="c in form.classes" :key="optionKeyOf(c)">
+                    <a :href="`#card-${optionKeyOf(c)}`" class="menu-link menu-card" :class="{ warn: !!problemOf(c), open: isOpen(c) }"
+                      :title="problemOf(c) || ''" @click.prevent="openCardAndGo(c)"
+                      x-text="headingOf(c).name + (problemOf(c) ? ' ⚠' : '')"></a>
+                  </template>
+                </div>
+              </template>
+            </div>
+          </template>
+        </nav>
+
+        <div class="flex-1 min-w-0 space-y-5">
+
+        <!-- ── 1 · Term and fee ─────────────────────────────────────── -->
+        <section class="panel" id="sec-term">
+          <h2 class="section-title mb-4">1 · Term and fee</h2>
+          <div class="flex flex-col sm:flex-row sm:items-end gap-4">
             <div class="flex-1">
               <span class="field-label">Term name</span>
               <input type="text" class="text-field" x-model="form.name" placeholder="Term 1 2027">
@@ -256,9 +349,9 @@
           <div x-show="copyError" x-cloak class="mt-3 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200" x-text="copyError"></div>
         </section>
 
-        <!-- ── Enrolment windows ────────────────────────────────────── -->
-        <section class="panel">
-          <h2 class="section-title">Enrolment windows</h2>
+        <!-- ── 2 · Enrolment windows ────────────────────────────────── -->
+        <section class="panel" id="sec-windows">
+          <h2 class="section-title">2 · Enrolment windows</h2>
           <p class="section-note">Perth time. Before priority opens and after close, enrolment is refused. Between priority and public opening only children on the priority list can enrol.</p>
           <div class="mt-4 space-y-4">
             <template x-for="f in dayFields('windows')" :key="f.key">
@@ -301,20 +394,20 @@
           </div>
         </section>
 
-        <!-- ── Classes ──────────────────────────────────────────────── -->
-        <section class="panel">
+        <!-- ── 3 · Classes ──────────────────────────────────────────── -->
+        <section class="panel" id="sec-classes">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 class="section-title">Classes on offer</h2>
+              <h2 class="section-title">3 · Classes on offer</h2>
               <p class="section-note">One card per thing parents buy, in the order they see them. Each card picks a class running in Clubworx between the first and last day of term.</p>
             </div>
-            <div class="flex flex-col items-end gap-1">
-              <button type="button" class="btn btn-quiet" :disabled="classesLoading" @click="loadClubworxClasses()"
-                x-text="classesLoading ? 'Reading Clubworx…' : (clubworxClasses.length ? 'Reload classes from Clubworx' : 'Load classes from Clubworx')"></button>
-              <!-- Saving re-reads the term's sessions from Clubworx (vouchers#156): a timetable change there needs Reload, then Save. -->
+            <!-- Saving re-reads the term's sessions from Clubworx (vouchers#156): a timetable change there needs Reload, then Save. -->
+            <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
               <span class="text-xs"
                 :class="savedTerm && !savedTerm.classes_read_at ? 'text-amber-700' : 'text-sky-700'"
                 x-text="window.enrolmentSettingsLogic.classesReadLabel(savedTerm)"></span>
+              <button type="button" class="btn btn-quiet whitespace-nowrap" :disabled="classesLoading" @click="loadClubworxClasses()"
+                x-text="classesLoading ? 'Reading Clubworx…' : ((clubworxClasses.length || savedTerm?.classes_read_at) ? '↻ Reload' : 'Load classes from Clubworx')"></button>
             </div>
           </div>
 
@@ -333,11 +426,25 @@
             <!-- One card per enrolment option (vouchers#169, #180): what parents buy, in the
                  order they see them (the arrows; the save sends each card's place as its sort
                  order). Two cards may pick the same Clubworx class (Punks and Team) and share
-                 its places. -->
+                 its places. Layout A (vouchers#189): every card has a heading strip read
+                 without opening it, amber with the problem named; one card is open at a time. -->
             <template x-for="(c, ci) in form.classes" :key="optionKeyOf(c)">
-              <div class="class-card">
-                <div class="flex items-start justify-between gap-3">
-                  <div class="flex flex-col gap-1 pt-5" role="group" aria-label="Order">
+              <article class="class-card" :id="`card-${optionKeyOf(c)}`">
+                <div class="card-strip" :class="{ 'is-open': isOpen(c), 'has-problem': !!problemOf(c) }">
+                  <button type="button" class="card-strip-main" @click="toggleCard(c)" :aria-expanded="isOpen(c).toString()">
+                    <span class="card-strip-text">
+                    <span class="card-pos" x-text="ci + 1"></span>
+                    <span class="card-name" x-text="headingOf(c).name"></span>
+                    <span class="pill" x-show="headingOf(c).ages" x-text="headingOf(c).ages"></span>
+                    <span class="pill" x-text="headingOf(c).sold"></span>
+                    <span class="pill" x-show="headingOf(c).secondDay" x-text="headingOf(c).secondDay"></span>
+                    <span class="pill" x-show="headingOf(c).addon" x-text="headingOf(c).addon"></span>
+                    <span class="pill pill-invite" x-show="headingOf(c).invitationOnly">Invitation only</span>
+                    <span class="card-problem" x-show="problemOf(c)" x-text="`⚠ ${problemOf(c)}`"></span>
+                    </span>
+                    <svg class="card-chevron" :class="isOpen(c) && 'rotate-90'" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                  </button>
+                  <div class="flex gap-1 shrink-0" role="group" aria-label="Order">
                     <button type="button" class="card-arrow" :disabled="ci === 0" aria-label="Move up" @click="moveCardBy(c, -1)">
                       <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
                     </button>
@@ -345,262 +452,287 @@
                       <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
                   </div>
-                  <div class="flex-1 min-w-0">
-                    <span class="field-label">Name shown to parents</span>
-                    <input type="text" class="text-field" :placeholder="c.class_name || 'Punks in the Gym'" x-model="c.display_name">
-                  </div>
-                  <button type="button" class="text-xs font-semibold text-rose-700 hover:underline" @click="removeOption(c)">Remove</button>
                 </div>
-                <div class="mt-3">
-                  <span class="field-label">Clubworx class</span>
-                  <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
-                    <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
-                      <span :class="!c.class_name && 'text-neutral-400'">
-                        <span x-text="c.class_name || 'Choose a class'"></span>
-                        <span class="text-xs text-neutral-400" x-show="classWhenOf(c.class_name)" x-text="` — ${classWhenOf(c.class_name)}`"></span>
-                      </span>
-                      <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-                    </button>
-                    <div x-show="open" x-transition.origin.top x-cloak class="combo-menu w-max min-w-full max-w-[90vw]" role="listbox">
-                      <div x-show="!classGroupsFor(c).length" class="px-3 py-2 text-sm text-sky-800">
-                        Load classes from Clubworx to choose the class.
+
+                <div class="card-body" x-show="isOpen(c)">
+                  <!-- Left: what parents read and pay. -->
+                  <div class="space-y-3 min-w-0">
+                    <div>
+                      <span class="field-label">Name shown to parents</span>
+                      <input type="text" class="text-field" :placeholder="c.class_name || 'Punks in the Gym'" x-model="c.display_name">
+                    </div>
+                    <div class="flex flex-wrap items-end gap-3">
+                      <div>
+                        <span class="field-label">Ages</span>
+                        <input type="text" class="text-field narrow" placeholder="8–12 years" x-model="c.ages">
                       </div>
-                      <template x-for="g in classGroupsFor(c)" :key="g.weekday">
-                        <div>
-                          <div class="field-label px-3 pt-2" x-text="g.weekday"></div>
-                          <template x-for="k in g.classes" :key="`${g.weekday}|${k.name}`">
-                            <button type="button" role="option" class="combo-option" :class="c.class_name === k.name && 'active'"
-                              :aria-selected="(c.class_name === k.name).toString()" @click="chooseClass(c, k.name); open = false">
-                              <span x-text="k.name"></span>
-                              <span class="text-xs text-neutral-400 whitespace-nowrap" x-text="k.when"></span>
-                            </button>
+                      <div class="flex-1 min-w-[12rem]">
+                        <span class="field-label">One-line description</span>
+                        <input type="text" class="text-field" placeholder="One line for the class card" x-model="c.description">
+                      </div>
+                    </div>
+                    <div>
+                      <span class="field-label">Sold as</span>
+                      <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Sold as">
+                        <template x-for="s in soldAsChoices()" :key="s.value">
+                          <button type="button" role="radio" class="chip" :class="soldAsOf(c) === s.value && 'on'"
+                            :aria-checked="(soldAsOf(c) === s.value).toString()" @click="setSoldAsOf(c, s.value)" x-text="s.label"></button>
+                        </template>
+                      </div>
+                    </div>
+                    <div class="flex flex-wrap items-end gap-4">
+                      <div>
+                        <span class="field-label" x-text="c.two_session ? 'Price for every pair ($)' : 'Term price ($)'"></span>
+                        <input type="text" inputmode="decimal" class="text-field narrow" placeholder="250.00" x-model="c.term_price">
+                      </div>
+                      <button type="button" class="chip" :class="c.invitation_only && 'on'" @click="c.invitation_only = !c.invitation_only">
+                        <span class="tick" :class="c.invitation_only && 'on'"><svg viewBox="0 0 24 24" x-show="c.invitation_only"><path d="M5 12l5 5 9-10"/></svg></span>
+                        Invitation only
+                      </button>
+                    </div>
+                    <!-- "Allow a second day" (vouchers#183): another session of this card's class at
+                         its own price, off by default; ticking it fills the price from the other cards. -->
+                    <div class="flex flex-wrap items-end gap-4" x-show="!c.two_session">
+                      <button type="button" class="chip" :class="c.allow_second_day && 'on'" @click="setAllowSecondDayOf(c, !c.allow_second_day)">
+                        <span class="tick" :class="c.allow_second_day && 'on'"><svg viewBox="0 0 24 24" x-show="c.allow_second_day"><path d="M5 12l5 5 9-10"/></svg></span>
+                        Allow a second day
+                      </button>
+                      <div x-show="c.allow_second_day" x-cloak>
+                        <span class="field-label">Second-day price ($)</span>
+                        <input type="text" inputmode="decimal" class="text-field narrow" placeholder="100.00" x-model="c.second_day_price">
+                      </div>
+                      <p x-show="c.allow_second_day" x-cloak class="text-xs text-neutral-500 w-full"
+                        x-text="`Parents may add any other session of this class, the same day included: ${window.enrolmentSettingsLogic.secondDayPreview(c)}.`"></p>
+                    </div>
+                  </div>
+
+                  <!-- Right: the Clubworx side. -->
+                  <div class="space-y-3 min-w-0">
+                    <div>
+                      <span class="field-label">Clubworx class</span>
+                      <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                        <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
+                          <span :class="!c.class_name && 'text-neutral-400'">
+                            <span x-text="c.class_name || 'Choose a class'"></span>
+                            <span class="text-xs font-semibold text-neutral-700" x-show="classWhenOf(c.class_name)" x-text="` — ${classWhenOf(c.class_name)}`"></span>
+                          </span>
+                          <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                        <div x-show="open" x-transition.origin.top x-cloak class="combo-menu !left-auto w-max min-w-full max-w-[90vw]" role="listbox">
+                          <div x-show="!classGroupsFor(c).length" class="px-3 py-2 text-sm text-sky-800">
+                            Load classes from Clubworx to choose the class.
+                          </div>
+                          <template x-for="g in classGroupsFor(c)" :key="g.weekday">
+                            <div>
+                              <div class="combo-group" x-text="g.weekday"></div>
+                              <template x-for="k in g.classes" :key="`${g.weekday}|${k.name}`">
+                                <button type="button" role="option" class="combo-option" :class="c.class_name === k.name && 'active'"
+                                  :aria-selected="(c.class_name === k.name).toString()" @click="chooseClass(c, k.name); open = false">
+                                  <span x-text="k.name"></span>
+                                  <span class="text-xs font-semibold text-neutral-900 whitespace-nowrap" x-text="k.when"></span>
+                                </button>
+                              </template>
+                            </div>
                           </template>
                         </div>
-                      </template>
-                    </div>
-                  </div>
-                  <!-- Staff only, never sent to parents (vouchers#180). -->
-                  <p x-show="sharesNote(c)" class="text-xs mt-1 rounded-md bg-sky-50 text-sky-800 px-2 py-1" x-text="sharesNote(c)"></p>
-                  <p x-show="noSessionsText(c)" class="text-xs mt-1 rounded-md bg-amber-50 text-amber-800 px-2 py-1" x-text="noSessionsText(c)"></p>
-                </div>
-                <div class="mt-3 flex flex-wrap items-end gap-4">
-                  <div>
-                    <span class="field-label">Ages</span>
-                    <input type="text" class="text-field narrow" placeholder="8–12 years" x-model="c.ages">
-                  </div>
-                  <div class="flex-1 min-w-[12rem]">
-                    <span class="field-label">Short description</span>
-                    <input type="text" class="text-field" placeholder="One line for the class card" x-model="c.description">
-                  </div>
-                </div>
-                <div class="mt-3">
-                  <span class="field-label">Sold as</span>
-                  <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Sold as">
-                    <template x-for="s in soldAsChoices()" :key="s.value">
-                      <button type="button" role="radio" class="chip" :class="soldAsOf(c) === s.value && 'on'"
-                        :aria-checked="(soldAsOf(c) === s.value).toString()" @click="setSoldAsOf(c, s.value)" x-text="s.label"></button>
-                    </template>
-                  </div>
-                </div>
-                <div class="mt-3 flex flex-wrap items-end gap-4">
-                  <div>
-                    <span class="field-label" x-text="c.two_session ? 'Price for every pair ($)' : 'Term price ($)'"></span>
-                    <input type="text" inputmode="decimal" class="text-field narrow" placeholder="250.00" x-model="c.term_price">
-                  </div>
-                  <button type="button" class="chip" :class="c.invitation_only && 'on'" @click="c.invitation_only = !c.invitation_only">
-                    <span class="tick" :class="c.invitation_only && 'on'"><svg viewBox="0 0 24 24" x-show="c.invitation_only"><path d="M5 12l5 5 9-10"/></svg></span>
-                    Invitation only
-                  </button>
-                </div>
-                <!-- "Allow a second day" (vouchers#183): another session of this card's class at
-                     its own price, off by default; ticking it fills the price from the other cards. -->
-                <div class="mt-3 flex flex-wrap items-end gap-4" x-show="!c.two_session">
-                  <button type="button" class="chip" :class="c.allow_second_day && 'on'" @click="setAllowSecondDayOf(c, !c.allow_second_day)">
-                    <span class="tick" :class="c.allow_second_day && 'on'"><svg viewBox="0 0 24 24" x-show="c.allow_second_day"><path d="M5 12l5 5 9-10"/></svg></span>
-                    Allow a second day
-                  </button>
-                  <div x-show="c.allow_second_day" x-cloak>
-                    <span class="field-label">Second-day price ($)</span>
-                    <input type="text" inputmode="decimal" class="text-field narrow" placeholder="100.00" x-model="c.second_day_price">
-                  </div>
-                  <p x-show="c.allow_second_day" x-cloak class="text-xs text-neutral-500 w-full"
-                    x-text="`Parents may add any other session of this class, the same day included: ${window.enrolmentSettingsLogic.secondDayPreview(c)}.`"></p>
-                </div>
-                <!-- A two-day option's fixed pairs (vouchers#171): each two session groups,
-                     picked from the term's sessions laid out as above, sold for the term price. -->
-                <div class="mt-3" x-show="c.two_session">
-                  <span class="field-label">Pairs (parents pick one; both days are booked)</span>
-                  <template x-for="(p, pi) in c.pairs" :key="p.key">
-                    <div class="mt-2 rounded-lg border p-3" :class="pairCountsOf(p)?.differ ? 'border-amber-400 bg-amber-50' : 'border-neutral-200'">
-                      <div class="flex flex-wrap items-end gap-3">
-                        <div class="sm:w-80">
-                          <span class="field-label">First day</span>
-                          <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
-                            <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
-                              <span x-text="groupText(p.main)"></span>
-                              <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-                            </button>
-                            <div x-show="open" x-transition.origin.top x-cloak class="combo-menu">
-                              <div x-show="!pairDays().length" class="px-3 py-2 text-sm text-sky-800">
-                                Load classes from Clubworx to choose the sessions.
-                              </div>
-                              <template x-for="day in pairDays()" :key="day.weekday">
-                                <div>
-                                  <div class="field-label px-3 pt-2" x-text="day.weekday"></div>
-                                  <template x-for="s in day.sessions" :key="s.key">
-                                    <button type="button" role="option" class="combo-option" :class="groupKeyOf(p.main) === s.key && 'active'"
-                                      @click="chooseGroup(p, 'main', s); open = false">
-                                      <span x-text="s.class_name"></span>
-                                      <span class="text-xs text-neutral-400" x-text="slotText(s)"></span>
-                                    </button>
-                                  </template>
-                                </div>
-                              </template>
-                            </div>
-                          </div>
-                        </div>
-                        <div class="sm:w-80">
-                          <span class="field-label">Second day</span>
-                          <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
-                            <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
-                              <span x-text="groupText(p.partner)"></span>
-                              <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-                            </button>
-                            <div x-show="open" x-transition.origin.top x-cloak class="combo-menu">
-                              <div x-show="!pairDays().length" class="px-3 py-2 text-sm text-sky-800">
-                                Load classes from Clubworx to choose the sessions.
-                              </div>
-                              <template x-for="day in pairDays()" :key="day.weekday">
-                                <div>
-                                  <div class="field-label px-3 pt-2" x-text="day.weekday"></div>
-                                  <template x-for="s in day.sessions" :key="s.key">
-                                    <button type="button" role="option" class="combo-option" :class="groupKeyOf(p.partner) === s.key && 'active'"
-                                      @click="chooseGroup(p, 'partner', s); open = false">
-                                      <span x-text="s.class_name"></span>
-                                      <span class="text-xs text-neutral-400" x-text="slotText(s)"></span>
-                                    </button>
-                                  </template>
-                                </div>
-                              </template>
-                            </div>
-                          </div>
-                        </div>
-                        <button type="button" class="text-xs font-semibold text-rose-700 hover:underline" @click="c.pairs.splice(pi, 1)">Remove pair</button>
                       </div>
-                      <p x-show="pairCountsOf(p)" class="text-xs mt-2" :class="pairCountsOf(p)?.differ ? 'text-amber-800 font-semibold' : 'text-neutral-600'"
-                        x-text="(pairCountsOf(p)?.text ?? '') + (pairCountsOf(p)?.differ ? ' — the two days have different session counts' : '')"></p>
-                      <p x-show="pairIssue(p)" class="text-xs mt-1 text-rose-700" x-text="pairIssue(p)"></p>
+                      <p x-show="noSessionsText(c)" class="text-xs mt-1 rounded-md bg-amber-50 text-amber-800 px-2 py-1" x-text="noSessionsText(c)"></p>
                     </div>
-                  </template>
-                  <button type="button" class="mt-2 text-xs font-semibold text-sky-800 hover:underline" @click="c.pairs.push(newPairFor())">+ Add a pair</button>
-                </div>
-                <!-- A one-day card's special add-on (vouchers#172, #185): at most one, an optional
-                     second weekly session on its own Clubworx class and day(s), with its own price
-                     (Team Development on the Friday of "Punks in the Gym & Team"). Hidden on a
-                     fixed-pair card. "Another day of the same class" is not this: it is the
-                     card's "Allow a second day" above. -->
-                <div class="mt-3" x-show="showsSpecialAddonOf(c)">
-                  <span class="field-label">Special add-on</span>
-                  <template x-for="a in c.addons" :key="a.key">
-                    <div class="mt-2 rounded-lg border p-3" :class="addonIssue(a) ? 'border-rose-300' : 'border-neutral-200'">
-                      <div class="flex flex-wrap items-end gap-3">
-                        <div class="flex-1 min-w-[12rem]">
-                          <span class="field-label">Name shown to parents</span>
-                          <input type="text" class="text-field" placeholder="Team Development" x-model="a.display_name">
-                        </div>
-                        <button type="button" class="text-xs font-semibold text-rose-700 hover:underline" @click="removeSpecialAddonOf(c)">Remove add-on</button>
+                    <!-- Its sessions this term as mini-cards (vouchers#189): read here, else saved with the term. -->
+                    <div x-show="c.class_name">
+                      <span class="field-label" x-text="`Its sessions this term (${sessionsOf(c).length})`"></span>
+                      <div class="flex flex-wrap gap-1.5" x-show="sessionsOf(c).length">
+                        <template x-for="s in sessionsOf(c)" :key="s.key">
+                          <span class="sess"><b x-text="s.day"></b><span x-text="s.time"></span><span x-show="s.location" class="text-neutral-500" x-text="s.location"></span></span>
+                        </template>
                       </div>
-                      <div class="mt-2">
-                        <span class="field-label">Clubworx class it books</span>
-                        <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
-                          <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
-                            <span :class="!a.class_name && 'text-neutral-400'">
-                              <span x-text="a.class_name || 'Choose a class'"></span>
-                              <span class="text-xs text-neutral-400" x-show="classWhenOf(a.class_name)" x-text="` — ${classWhenOf(a.class_name)}`"></span>
-                            </span>
-                            <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-                          </button>
-                          <div x-show="open" x-transition.origin.top x-cloak class="combo-menu w-max min-w-full max-w-[90vw]" role="listbox">
-                            <div x-show="!classGroupsFor(a).length" class="px-3 py-2 text-sm text-sky-800">
-                              Load classes from Clubworx to choose the class.
+                      <p x-show="!layoutClasses().length" class="text-xs text-sky-800">Load classes from Clubworx to see its sessions.</p>
+                    </div>
+                    <!-- Staff only, never sent to parents (vouchers#180). -->
+                    <p x-show="sharesNote(c)" class="text-xs rounded-md bg-sky-50 text-sky-800 px-2 py-1" x-text="`${sharesNote(c)} (staff only)`"></p>
+                    <!-- A one-day card's special add-on (vouchers#172, #185): at most one, an optional
+                         second weekly session on its own Clubworx class and day(s), with its own price
+                         (Team Development on the Friday of "Punks in the Gym & Team"). Hidden on a
+                         fixed-pair card. "Another day of the same class" is not this: it is the
+                         card's "Allow a second day" above. -->
+                    <div x-show="showsSpecialAddonOf(c)">
+                      <span class="field-label">Special add-on</span>
+                      <template x-for="a in c.addons" :key="a.key">
+                        <div class="mt-2 rounded-lg border p-3" :class="addonIssue(a) ? 'border-rose-300' : 'border-neutral-200'">
+                          <div class="flex flex-wrap items-end gap-3">
+                            <div class="flex-1 min-w-[12rem]">
+                              <span class="field-label">Name shown to parents</span>
+                              <input type="text" class="text-field" placeholder="Team Development" x-model="a.display_name">
                             </div>
-                            <template x-for="g in classGroupsFor(a)" :key="g.weekday">
-                              <div>
-                                <div class="field-label px-3 pt-2" x-text="g.weekday"></div>
-                                <template x-for="k in g.classes" :key="`${g.weekday}|${k.name}`">
-                                  <button type="button" role="option" class="combo-option" :class="a.class_name === k.name && 'active'"
-                                    :aria-selected="(a.class_name === k.name).toString()" @click="chooseAddonClass(a, k.name); open = false">
-                                    <span x-text="k.name"></span>
-                                    <span class="text-xs text-neutral-400 whitespace-nowrap" x-text="k.when"></span>
-                                  </button>
+                            <button type="button" class="text-xs font-semibold text-rose-700 hover:underline" @click="removeSpecialAddonOf(c)">Remove add-on</button>
+                          </div>
+                          <div class="mt-2">
+                            <span class="field-label">Clubworx class it books</span>
+                            <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                              <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
+                                <span :class="!a.class_name && 'text-neutral-400'">
+                                  <span x-text="a.class_name || 'Choose a class'"></span>
+                                  <span class="text-xs font-semibold text-neutral-700" x-show="classWhenOf(a.class_name)" x-text="` — ${classWhenOf(a.class_name)}`"></span>
+                                </span>
+                                <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                              </button>
+                              <div x-show="open" x-transition.origin.top x-cloak class="combo-menu !left-auto w-max min-w-full max-w-[90vw]" role="listbox">
+                                <div x-show="!classGroupsFor(a).length" class="px-3 py-2 text-sm text-sky-800">
+                                  Load classes from Clubworx to choose the class.
+                                </div>
+                                <template x-for="g in classGroupsFor(a)" :key="g.weekday">
+                                  <div>
+                                    <div class="combo-group" x-text="g.weekday"></div>
+                                    <template x-for="k in g.classes" :key="`${g.weekday}|${k.name}`">
+                                      <button type="button" role="option" class="combo-option" :class="a.class_name === k.name && 'active'"
+                                        :aria-selected="(a.class_name === k.name).toString()" @click="chooseAddonClass(a, k.name); open = false">
+                                        <span x-text="k.name"></span>
+                                        <span class="text-xs font-semibold text-neutral-900 whitespace-nowrap" x-text="k.when"></span>
+                                      </button>
+                                    </template>
+                                  </div>
                                 </template>
                               </div>
-                            </template>
+                            </div>
                           </div>
+                          <span class="field-label mt-2">Day(s) it books</span>
+                          <div class="flex flex-wrap gap-2" role="group" aria-label="Day(s) it books">
+                            <template x-for="d in addonDaysOf(a)" :key="d">
+                              <button type="button" class="chip" :class="a.weekdays.includes(d) && 'on'"
+                                :aria-pressed="a.weekdays.includes(d).toString()" @click="toggleAddonDay(a, d)" x-text="d"></button>
+                            </template>
+                            <span x-show="a.class_name && !addonDaysOf(a).length" class="text-xs text-neutral-500">Load classes from Clubworx to choose the days.</span>
+                            <span x-show="!a.class_name" class="text-xs text-neutral-500">Choose the class first.</span>
+                          </div>
+                          <div class="mt-2 flex flex-wrap items-end gap-4">
+                            <div>
+                              <span class="field-label">Price ($)</span>
+                              <input type="text" inputmode="decimal" class="text-field narrow" placeholder="180.00" x-model="a.price">
+                            </div>
+                            <button type="button" class="chip" :class="a.invitation_only && 'on'" @click="a.invitation_only = !a.invitation_only">
+                              <span class="tick" :class="a.invitation_only && 'on'"><svg viewBox="0 0 24 24" x-show="a.invitation_only"><path d="M5 12l5 5 9-10"/></svg></span>
+                              Invitation only
+                            </button>
+                          </div>
+                          <!-- Advanced (vouchers#179): collapsed; the add-on's override of the term's fee (vouchers#184), nothing else. -->
+                          <div class="mt-2" x-data="{ advanced: false }">
+                            <button type="button" class="text-xs font-semibold text-neutral-600 hover:underline inline-flex items-center gap-1"
+                              :aria-expanded="advanced.toString()" @click="advanced = !advanced">
+                              <svg class="w-3 h-3 transition-transform" :class="advanced && 'rotate-90'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+                              Advanced
+                            </button>
+                            <div x-show="advanced" x-cloak class="mt-2">
+                              <span class="field-label">Non-refundable fee ($)</span>
+                              <input type="text" inputmode="decimal" class="text-field narrow" :placeholder="form.fee" x-model="a.fee">
+                              <p class="text-xs text-neutral-500 mt-1" x-text="window.enrolmentSettingsLogic.inheritedFeeNote(form)"></p>
+                            </div>
+                          </div>
+                          <p x-show="addonIssue(a)" class="text-xs mt-2 text-rose-700" x-text="addonIssue(a)"></p>
                         </div>
-                      </div>
-                      <span class="field-label mt-2">Day(s) it books</span>
-                      <div class="flex flex-wrap gap-2" role="group" aria-label="Day(s) it books">
-                        <template x-for="d in addonDaysOf(a)" :key="d">
-                          <button type="button" class="chip" :class="a.weekdays.includes(d) && 'on'"
-                            :aria-pressed="a.weekdays.includes(d).toString()" @click="toggleAddonDay(a, d)" x-text="d"></button>
-                        </template>
-                        <span x-show="a.class_name && !addonDaysOf(a).length" class="text-xs text-neutral-500">Load classes from Clubworx to choose the days.</span>
-                        <span x-show="!a.class_name" class="text-xs text-neutral-500">Choose the class first.</span>
-                      </div>
-                      <div class="mt-2 flex flex-wrap items-end gap-4">
-                        <div>
-                          <span class="field-label">Price ($)</span>
-                          <input type="text" inputmode="decimal" class="text-field narrow" placeholder="180.00" x-model="a.price">
-                        </div>
-                        <button type="button" class="chip" :class="a.invitation_only && 'on'" @click="a.invitation_only = !a.invitation_only">
-                          <span class="tick" :class="a.invitation_only && 'on'"><svg viewBox="0 0 24 24" x-show="a.invitation_only"><path d="M5 12l5 5 9-10"/></svg></span>
-                          Invitation only
-                        </button>
-                      </div>
-                      <!-- Advanced (vouchers#179): collapsed; the add-on's override of the term's fee (vouchers#184), nothing else. -->
-                      <div class="mt-2" x-data="{ advanced: false }">
-                        <button type="button" class="text-xs font-semibold text-neutral-600 hover:underline inline-flex items-center gap-1"
-                          :aria-expanded="advanced.toString()" @click="advanced = !advanced">
-                          <svg class="w-3 h-3 transition-transform" :class="advanced && 'rotate-90'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
-                          Advanced
-                        </button>
-                        <div x-show="advanced" x-cloak class="mt-2">
-                          <span class="field-label">Non-refundable fee ($)</span>
-                          <input type="text" inputmode="decimal" class="text-field narrow" :placeholder="form.fee" x-model="a.fee">
-                          <p class="text-xs text-neutral-500 mt-1" x-text="window.enrolmentSettingsLogic.inheritedFeeNote(form)"></p>
-                        </div>
-                      </div>
-                      <p x-show="addonIssue(a)" class="text-xs mt-2 text-rose-700" x-text="addonIssue(a)"></p>
+                      </template>
+                      <button type="button" x-show="!c.addons.length" class="mt-1 text-xs font-semibold text-sky-800 hover:underline"
+                        @click="addSpecialAddonOf(c)">+ Add a special add-on</button>
                     </div>
-                  </template>
-                  <button type="button" x-show="!c.addons.length" class="mt-1 text-xs font-semibold text-sky-800 hover:underline"
-                    @click="addSpecialAddonOf(c)">+ Add a special add-on</button>
-                </div>
-                <!-- Advanced (vouchers#180): collapsed; the card's override of the term's fee (vouchers#184), nothing else. -->
-                <div class="mt-3" x-data="{ advanced: false }">
-                  <button type="button" class="text-xs font-semibold text-neutral-600 hover:underline inline-flex items-center gap-1"
-                    :aria-expanded="advanced.toString()" @click="advanced = !advanced">
-                    <svg class="w-3 h-3 transition-transform" :class="advanced && 'rotate-90'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
-                    Advanced
-                  </button>
-                  <div x-show="advanced" x-cloak class="mt-2">
-                    <span class="field-label">Non-refundable fee ($)</span>
-                    <input type="text" inputmode="decimal" class="text-field narrow" :placeholder="form.fee" x-model="c.fee">
-                    <p class="text-xs text-neutral-500 mt-1" x-text="window.enrolmentSettingsLogic.inheritedFeeNote(form)"></p>
+                    <!-- Advanced (vouchers#180): collapsed; the card's override of the term's fee (vouchers#184), nothing else. -->
+                    <div x-data="{ advanced: false }">
+                      <button type="button" class="text-xs font-semibold text-neutral-600 hover:underline inline-flex items-center gap-1"
+                        :aria-expanded="advanced.toString()" @click="advanced = !advanced">
+                        <svg class="w-3 h-3 transition-transform" :class="advanced && 'rotate-90'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+                        Advanced
+                      </button>
+                      <div x-show="advanced" x-cloak class="mt-2">
+                        <span class="field-label">Non-refundable fee ($)</span>
+                        <input type="text" inputmode="decimal" class="text-field narrow" :placeholder="form.fee" x-model="c.fee">
+                        <p class="text-xs text-neutral-500 mt-1" x-text="window.enrolmentSettingsLogic.inheritedFeeNote(form)"></p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- A two-day option's fixed pairs (vouchers#171): each two session groups,
+                       picked from the term's sessions laid out as above, sold for the term price. -->
+                  <div class="lg:col-span-2" x-show="c.two_session">
+                    <span class="field-label">Pairs (parents pick one; both days are booked)</span>
+                    <template x-for="(p, pi) in c.pairs" :key="p.key">
+                      <div class="mt-2 rounded-lg border p-3" :class="pairCountsOf(p)?.differ ? 'border-amber-400 bg-amber-50' : 'border-neutral-200'">
+                        <div class="flex flex-wrap items-end gap-3">
+                          <div class="sm:w-80">
+                            <span class="field-label">First day</span>
+                            <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                              <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
+                                <span x-text="groupText(p.main)"></span>
+                                <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                              </button>
+                              <div x-show="open" x-transition.origin.top x-cloak class="combo-menu">
+                                <div x-show="!pairDays().length" class="px-3 py-2 text-sm text-sky-800">
+                                  Load classes from Clubworx to choose the sessions.
+                                </div>
+                                <template x-for="day in pairDays()" :key="day.weekday">
+                                  <div>
+                                    <div class="combo-group" x-text="day.weekday"></div>
+                                    <template x-for="s in day.sessions" :key="s.key">
+                                      <button type="button" role="option" class="combo-option" :class="groupKeyOf(p.main) === s.key && 'active'"
+                                        @click="chooseGroup(p, 'main', s); open = false">
+                                        <span x-text="s.class_name"></span>
+                                        <span class="text-xs text-neutral-400" x-text="slotText(s)"></span>
+                                      </button>
+                                    </template>
+                                  </div>
+                                </template>
+                              </div>
+                            </div>
+                          </div>
+                          <div class="sm:w-80">
+                            <span class="field-label">Second day</span>
+                            <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                              <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
+                                <span x-text="groupText(p.partner)"></span>
+                                <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                              </button>
+                              <div x-show="open" x-transition.origin.top x-cloak class="combo-menu">
+                                <div x-show="!pairDays().length" class="px-3 py-2 text-sm text-sky-800">
+                                  Load classes from Clubworx to choose the sessions.
+                                </div>
+                                <template x-for="day in pairDays()" :key="day.weekday">
+                                  <div>
+                                    <div class="combo-group" x-text="day.weekday"></div>
+                                    <template x-for="s in day.sessions" :key="s.key">
+                                      <button type="button" role="option" class="combo-option" :class="groupKeyOf(p.partner) === s.key && 'active'"
+                                        @click="chooseGroup(p, 'partner', s); open = false">
+                                        <span x-text="s.class_name"></span>
+                                        <span class="text-xs text-neutral-400" x-text="slotText(s)"></span>
+                                      </button>
+                                    </template>
+                                  </div>
+                                </template>
+                              </div>
+                            </div>
+                          </div>
+                          <button type="button" class="text-xs font-semibold text-rose-700 hover:underline" @click="c.pairs.splice(pi, 1)">Remove pair</button>
+                        </div>
+                        <p x-show="pairCountsOf(p)" class="text-xs mt-2" :class="pairCountsOf(p)?.differ ? 'text-amber-800 font-semibold' : 'text-neutral-600'"
+                          x-text="(pairCountsOf(p)?.text ?? '') + (pairCountsOf(p)?.differ ? ' — the two days have different session counts' : '')"></p>
+                        <p x-show="pairIssue(p)" class="text-xs mt-1 text-rose-700" x-text="pairIssue(p)"></p>
+                      </div>
+                    </template>
+                    <button type="button" class="mt-2 text-xs font-semibold text-sky-800 hover:underline" @click="c.pairs.push(newPairFor())">+ Add a pair</button>
+                  </div>
+
+                  <div class="lg:col-span-2 flex justify-end border-t border-neutral-100 pt-3">
+                    <button type="button" class="text-xs font-semibold text-rose-700 hover:underline" @click="removeOption(c)">Remove this card</button>
                   </div>
                 </div>
-              </div>
+              </article>
             </template>
-            <button type="button" class="btn btn-quiet" @click="addCardHere()">+ Add a card</button>
+            <button type="button" class="w-full rounded-xl border border-dashed border-[#c9a3a6] bg-white py-3 text-sm font-bold text-uj hover:bg-[rgba(139,28,35,0.04)]"
+              @click="addCardHere()">+ Add a class card</button>
           </div>
         </section>
 
-        <!-- ── Membership plans ─────────────────────────────────────── -->
-        <section class="panel">
+        <!-- ── 4 · Membership plans ─────────────────────────────────── -->
+        <section class="panel" id="sec-plans">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 class="section-title">Membership plans</h2>
+              <h2 class="section-title">4 · Membership plans</h2>
               <p class="section-note">The two $0 Clubworx plans granted with this term's enrolments.</p>
             </div>
             <button type="button" class="btn btn-quiet" :disabled="plansLoading" @click="loadPlans()"
@@ -682,9 +814,9 @@
           </div>
         </section>
 
-        <!-- ── Hold, waiver, email ──────────────────────────────────── -->
-        <section class="panel">
-          <h2 class="section-title">Checkout and confirmation</h2>
+        <!-- ── 5 · Hold, waiver, email ──────────────────────────────── -->
+        <section class="panel" id="sec-checkout">
+          <h2 class="section-title">5 · Checkout and confirmation</h2>
           <div class="mt-4 grid sm:grid-cols-[auto_1fr] gap-5">
             <div>
               <span class="field-label">Hold length (minutes)</span>
@@ -719,7 +851,7 @@
         </section>
 
         <!-- ── Save ─────────────────────────────────────────────────── -->
-        <section class="panel !py-5">
+        <section class="panel !py-5" id="sec-save">
           <div x-show="formErrors.length" class="mb-4 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200">
             <div class="font-semibold mb-1">Not saved — please fix:</div>
             <ul class="list-disc pl-5 space-y-0.5"><template x-for="e in formErrors" :key="e"><li x-text="e"></li></template></ul>
@@ -736,9 +868,44 @@
             <span class="text-xs text-neutral-500">Saving re-reads the chosen plans from Clubworx.</span>
           </div>
         </section>
+        </div>
+        </div>
+        <!-- Room for the unsaved-changes bar, so it never covers the Save panel. -->
+        <div x-show="dirty()" class="h-20"></div>
       </div>
     </template>
   </main>
+
+  <!-- Unsaved changes (vouchers#189): shown while the form differs from what was
+       loaded or last saved; the browser's leave-page warning fires meanwhile. -->
+  <div class="unsaved-bar" x-show="!loading && !scriptStale && dirty()" x-cloak role="region" aria-label="Unsaved changes">
+    <div class="max-w-[1180px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="text-sm">
+        <span class="font-bold text-[#7a3d0c]">● Unsaved changes</span>
+        <span class="hidden sm:inline text-neutral-500"> · leaving the page will ask first</span>
+        <a x-show="formErrors.length" href="#sec-save" @click.prevent="goTo('sec-save')"
+          class="ml-2 font-semibold text-rose-700 underline" x-text="`Not saved — ${formErrors.length} to fix`"></a>
+      </div>
+      <div class="flex gap-2">
+        <button type="button" class="btn btn-quiet" :disabled="saving" @click="discardChanges()">Discard</button>
+        <button type="button" class="btn btn-primary" :disabled="saving" @click="save()"
+          x-text="saving ? 'Saving…' : (form?.id ? 'Save changes' : 'Create term')"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- The portal's own confirm box (confirm-dialog.js, vouchers#178). -->
+  <div class="confirm-backdrop" x-show="confirmBox" x-cloak x-transition.opacity
+       @keydown.escape.window="answerConfirm(false)" @click.self="answerConfirm(false)">
+    <div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">
+      <p id="confirm-text" class="confirm-text" x-text="confirmBox?.text"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-quiet" @click="answerConfirm(false)">Cancel</button>
+        <button type="button" class="btn btn-primary" x-ref="confirmOk" @click="answerConfirm(true)"
+                x-effect="confirmBox && $nextTick(() => $refs.confirmOk.focus())" x-text="confirmBox?.okLabel"></button>
+      </div>
+    </div>
+  </div>
 
   <script>
     const IS_LOCAL = ['localhost', '127.0.0.1'].includes(window.location.hostname);
@@ -751,7 +918,8 @@
       'groupLabel', 'newPair', 'pairProblem', 'pairCounts', 'lateStartWarning', 'removeOption', 'optionKey',
       'copyToForm', 'copyProblems', 'noSessionsWarning', 'showsSpecialAddon', 'addSpecialAddon', 'removeSpecialAddon',
       'addCard', 'moveCard', 'SOLD_AS', 'soldAs', 'setSoldAs', 'setAllowSecondDay', 'classPickerGroups', 'classWhen', 'sharesPlacesNote',
-      'inheritedFeeNote', 'secondDayPreview'];
+      'inheritedFeeNote', 'secondDayPreview',
+      'cardHeading', 'cardProblem', 'sessionCards', 'termStatus', 'formSnapshot', 'formChanged', 'restoreForm'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
     // Which date field lives where, and how it reads/writes the form.
@@ -768,6 +936,15 @@
       plans: [{ key: 'plans_start_on', label: 'Plans start on' }],
     };
     const WINDOW_KEYS = ['priority', 'public', 'closes'];
+
+    // The section menu (vouchers#189), in page order; the class cards are listed under Classes.
+    const SECTION_LINKS = [
+      { id: 'sec-term', label: '1 · Term and fee' },
+      { id: 'sec-windows', label: '2 · Enrolment windows' },
+      { id: 'sec-classes', label: '3 · Classes on offer' },
+      { id: 'sec-plans', label: '4 · Membership plans' },
+      { id: 'sec-checkout', label: '5 · Checkout' },
+    ];
 
     function enrolmentSettings() {
       return {
@@ -818,6 +995,15 @@
         saved: '',
         saving: false,
 
+        // Layout A (vouchers#189): the form as loaded or last saved (to tell unsaved
+        // changes by, and to Discard to), the one open card, the section in view.
+        snapshot: null,
+        openCard: null,
+        activeSection: 'sec-term',
+
+        // The portal's confirm box (confirm-dialog.js): switching term with unsaved changes asks.
+        ...(window.enrolmentConfirmDialog?.confirmDialogState() ?? {}),
+
         async init() {
           const logic = window.enrolmentSettingsLogic;
           const cal = window.enrolmentCalendar;
@@ -825,6 +1011,7 @@
             ...REQUIRED_LOGIC.filter((k) => logic?.[k] === undefined),
             ...REQUIRED_CALENDAR.filter((k) => typeof cal?.[k] !== 'function'),
             ...(typeof window.enrolmentDatePicker?.datePickerState === 'function' ? [] : ['datePickerState']),
+            ...(typeof window.enrolmentConfirmDialog?.confirmDialogState === 'function' ? [] : ['confirmDialogState']),
           ];
           if (missing.length) {
             this.scriptStale = true;
@@ -835,7 +1022,15 @@
             return;
           }
           this.form = logic.blankForm();
+          this.markClean();
           this.checklist = logic.PLAN_CHECKLIST;
+
+          // The browser's own leave-page warning, only while there are unsaved changes.
+          window.addEventListener('beforeunload', (e) => {
+            if (!this.dirty()) return;
+            e.preventDefault();
+            e.returnValue = '';
+          });
 
           if (IS_LOCAL) {
             const hash = window.location.hash.slice(1);
@@ -858,6 +1053,7 @@
             this.loadError = `Could not load the terms — ${e.message}`;
           } finally {
             this.loading = false;
+            this.$nextTick(() => this.watchSections());
           }
         },
 
@@ -865,15 +1061,91 @@
         useTerm(term) {
           this.savedTerm = term;
           this.form = window.enrolmentSettingsLogic.termToForm(term);
+          this.markClean();
           this.formErrors = [];
           this.saveError = '';
           this.saved = '';
+        },
+
+        // The term bar's status and dates: the saved term's, as parents see it.
+        termStatusNow() {
+          return window.enrolmentSettingsLogic.termStatus(this.form?.id ? this.savedTerm : null);
+        },
+
+        // ── Unsaved changes (vouchers#189) ────────────────────────────
+        markClean() {
+          this.snapshot = window.enrolmentSettingsLogic.formSnapshot(this.form);
+        },
+
+        dirty() {
+          return !!this.form && window.enrolmentSettingsLogic.formChanged(this.form, this.snapshot);
+        },
+
+        // True when there is nothing unsaved, or staff choose to drop it.
+        async okToLeave(action) {
+          if (!this.dirty()) return true;
+          const name = this.form.name.trim() || (this.form.id ? 'this term' : 'the new term');
+          return this.askConfirm(`${name} has unsaved changes. ${action} and lose them?`, 'Lose changes');
+        },
+
+        async switchTerm(id) {
+          if (id === this.form.id) return;
+          if (!(await this.okToLeave('Open another term'))) return;
+          await this.openTerm(id);
+        },
+
+        async setUpNextTerm() {
+          if (!(await this.okToLeave('Set up the next term'))) return;
+          this.newTerm();
+          this.goTo('sec-term');
+        },
+
+        async discardChanges() {
+          if (!(await this.askConfirm('Discard your unsaved changes? The form goes back to how it was last loaded or saved.', 'Discard'))) return;
+          this.form = window.enrolmentSettingsLogic.restoreForm(this.snapshot);
+          this.formErrors = [];
+          this.saveError = '';
+          this.saved = '';
+          // A new term back to blank offers the copy again (vouchers#176).
+          if (!this.form.id && this.copiedFrom) {
+            this.copiedFrom = '';
+            this.copyOffer = this.terms[0] ? { id: this.terms[0].id, name: this.terms[0].name } : null;
+          }
+        },
+
+        // ── Section menu (vouchers#189) ───────────────────────────────
+        sectionLinks() {
+          return SECTION_LINKS.map((s) => (s.id === 'sec-classes'
+            ? { ...s, label: `${s.label} (${this.form?.classes.length ?? 0})` }
+            : s));
+        },
+
+        goTo(id) {
+          this.activeSection = id;
+          document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        },
+
+        // Highlights the section in view in the menu.
+        watchSections() {
+          if (!('IntersectionObserver' in window)) return;
+          const inView = new Map();
+          const observer = new IntersectionObserver((entries) => {
+            for (const e of entries) inView.set(e.target.id, e.isIntersecting);
+            const first = SECTION_LINKS.find((s) => inView.get(s.id));
+            if (first) this.activeSection = first.id;
+          }, { rootMargin: '-10% 0px -55% 0px' });
+          for (const s of SECTION_LINKS) {
+            const el = document.getElementById(s.id);
+            if (el) observer.observe(el);
+          }
         },
 
 
         newTerm() {
           this.savedTerm = null;
           this.form = window.enrolmentSettingsLogic.blankForm();
+          this.markClean();
+          this.openCard = null;
           this.clubworxClasses = [];
           this.formErrors = [];
           this.saveError = '';
@@ -910,6 +1182,7 @@
           try {
             const { term } = await this.api(`${BASE}/terms/${encodeURIComponent(id)}`);
             this.useTerm(term);
+            this.openCard = null;
             this.clubworxClasses = [];
           } catch (e) {
             this.saveError = `Could not open that term — ${e.message}`;
@@ -928,7 +1201,11 @@
             const path = this.form.id ? `${BASE}/terms/${encodeURIComponent(this.form.id)}` : `${BASE}/terms`;
             const { term } = await this.api(path, { method: 'POST', body: payload });
             const created = !this.form.id;
+            // The open card stays open: a new card is given its saved id by the save.
+            const openAt = this.form.classes.findIndex((c) => this.isOpen(c));
             this.useTerm(term);
+            const reopened = this.form.classes[openAt];
+            this.openCard = reopened ? this.optionKeyOf(reopened) : null;
             this.saved = created ? `Created ${term.name}.` : `Saved ${term.name}.`;
             const { terms } = await this.api(`${BASE}/terms`);
             this.terms = terms;
@@ -975,6 +1252,34 @@
 
         addCardHere() {
           this.form.classes = window.enrolmentSettingsLogic.addCard(this.form.classes);
+          this.openCardAndGo(this.form.classes[this.form.classes.length - 1]); // a new card opens
+        },
+
+        // One card open at a time (vouchers#189): opening one closes the others.
+        isOpen(c) {
+          return this.openCard === this.optionKeyOf(c);
+        },
+
+        toggleCard(c) {
+          this.openCard = this.isOpen(c) ? null : this.optionKeyOf(c);
+        },
+
+        openCardAndGo(c) {
+          this.openCard = this.optionKeyOf(c);
+          this.$nextTick(() => document.getElementById(`card-${this.openCard}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+        },
+
+        headingOf(c) {
+          return window.enrolmentSettingsLogic.cardHeading(c);
+        },
+
+        problemOf(c) {
+          return window.enrolmentSettingsLogic.cardProblem(c, this.layoutClasses());
+        },
+
+        // Its class's sessions this term as mini-cards: read here, else saved with the term.
+        sessionsOf(c) {
+          return window.enrolmentSettingsLogic.sessionCards(c.class_name, this.layoutClasses());
         },
 
         moveCardBy(c, step) {
