@@ -28,31 +28,31 @@
       "category": "Classes"
     },
     {
-      "type": "tool",
-      "id": "enrolment-settings",
-      "name": "Enrolment term setup",
-      "description": "Set up an online enrolment term: dates, classes, prices and membership plans.",
-      "shortName": "ENR",
-      "path": "enrolments/settings.html",
-      "category": "Classes"
-    },
-    {
-      "type": "tool",
-      "id": "enrolment-students",
-      "name": "Current students",
-      "description": "The priority list for online enrolment: import it from Clubworx class bookings, add or fix students by hand.",
-      "shortName": "CUR",
-      "path": "enrolments/students.html",
-      "category": "Classes"
-    },
-    {
-      "type": "tool",
+      "type": "group",
       "id": "enrolments",
-      "name": "Enrolments",
-      "description": "Every family's class enrolment and payment for a term: search, filter, export, and retry or resend what failed.",
-      "shortName": "ENL",
-      "path": "enrolments/index.html",
-      "category": "Classes"
+      "name": "Class Enrolments",
+      "shortName": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M16 3v4M8 3v4M3 10h18M8 15l2.5 2.5L16 13\"/></svg>",
+      "description": "Online enrolment for Youth Squad classes: see every family's enrolment, set up a term, and keep the current-student list.",
+      "items": [
+        {
+          "id": "enrolments-dashboard",
+          "description": "Every family's class enrolment and payment for a term: search, filter, export, and retry or resend what failed.",
+          "path": "enrolments/index.html",
+          "buttonText": "Enrolments"
+        },
+        {
+          "id": "enrolment-settings",
+          "description": "Set up an online enrolment term: dates, enrolment options, pairs, add-ons, prices and membership plans.",
+          "path": "enrolments/settings.html",
+          "buttonText": "Enrolment term setup"
+        },
+        {
+          "id": "enrolment-students",
+          "description": "The priority list for online enrolment: import it from Clubworx class bookings, add or fix students by hand.",
+          "path": "enrolments/students.html",
+          "buttonText": "Current students"
+        }
+      ]
     },
     {
       "type": "group",
