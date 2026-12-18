@@ -415,8 +415,12 @@ enrolments/settings-logic.js - term form <-> Worker body, pure and unit tested: 
                           (the Worker checks their order), hold length 30+
                           (Stripe's floor), a required waiver link, dollars to
                           cents, and the term's enrolment options (spec
-                          vouchers#166: display name, ages, description, sort
-                          order, invitation only, non-refundable fee, price),
+                          vouchers#166: display name, ages, description,
+                          invitation only, non-refundable fee, price), one card
+                          per option in the order parents see them (vouchers#180:
+                          arrows, each card's place saved as its sort order;
+                          Sold as one day / fixed pair; the class picker grouped
+                          by weekday; the staff-only "Shares places with" note),
                           a two-day option's pairs of session groups, the
                           term-wide "another day" price and each option's named
                           add-ons; the late-start warning ("Plans start on"
