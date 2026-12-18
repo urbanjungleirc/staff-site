@@ -516,6 +516,16 @@ export function setAllowSecondDay(options, option, on) {
   return next;
 }
 
+/**
+ * The parent page's second-day question with this card's price, as that page
+ * writes money ("+$100", "+$95.50"); no price while it is blank or not an amount.
+ */
+export function secondDayPreview(option) {
+  const cents = dollarsToCents(option?.second_day_price);
+  const price = cents === null ? '' : ` +$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+  return `“Add a second day?${price}”`;
+}
+
 const andList = (names) => (names.length < 2 ? names.join('')
   : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 

@@ -5,6 +5,7 @@ import {
   formToPayload,
   setAllowSecondDay,
   setSoldAs,
+  secondDayPreview,
   termToForm,
 } from '../settings-logic.js';
 
@@ -100,5 +101,17 @@ describe('the second-day price on each card', () => {
     const form = copyToForm(copy);
     expect(form.classes.map((c) => [c.allow_second_day, c.second_day_price]))
       .toEqual([[true, '100.00'], [true, '120.00'], [false, '']]);
+  });
+});
+
+describe('secondDayPreview — what parents see, with this card\'s price (vouchers#179)', () => {
+  test('whole dollars as the parent page shows them; cents when there are any', () => {
+    expect(secondDayPreview({ second_day_price: '100' })).toBe('“Add a second day? +$100”');
+    expect(secondDayPreview({ second_day_price: '95.50' })).toBe('“Add a second day? +$95.50”');
+  });
+
+  test('no price while the price is blank or not an amount', () => {
+    expect(secondDayPreview({ second_day_price: '' })).toBe('“Add a second day?”');
+    expect(secondDayPreview({ second_day_price: 'abc' })).toBe('“Add a second day?”');
   });
 });
