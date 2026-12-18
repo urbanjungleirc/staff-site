@@ -8,15 +8,11 @@ import {
   blankForm,
   termToForm,
   formToPayload,
-  toggleChosenClass,
   sessionSummary,
   perthLabel,
   dayLabel,
   PLAN_CHECKLIST,
   groupSessionsByWeekday,
-  locationChips,
-  emptyFilterMessage,
-  chosenInTimetableOrder,
   slotLabel,
 } from '../settings-logic.js';
 
@@ -143,7 +139,7 @@ describe('form ↔ term', () => {
           }],
         },
         {
-          id: 'c2', display_name: 'Team', ages: null, description: null, sort_order: 0,
+          id: 'c2', display_name: 'Team', ages: null, description: null, sort_order: 1,
           invitation_only: false, non_refundable_fee_cents: 5000,
           class_name: 'Team', location_name: null, term_price_cents: 48000, two_session: true,
           addons: [],
@@ -183,18 +179,6 @@ describe('form ↔ term', () => {
 });
 
 describe('choosing classes', () => {
-  const wombats = { name: 'Wombats', sessions: [{ weekday: 'Tuesday', start_time: '16:00', location_name: 'UJ', dates: 10 }] };
-
-  test('toggling a Clubworx class adds it with blank prices, and toggling again removes it', () => {
-    const added = toggleChosenClass([], wombats.name);
-    expect(added).toEqual([{
-      id: null, key: expect.any(String), display_name: 'Wombats', ages: '', description: '', sort_order: '',
-      invitation_only: false, fee: '50.00',
-      class_name: 'Wombats', location_name: null, term_price: '', two_session: false, pairs: [], addons: [],
-    }]);
-    expect(toggleChosenClass(added, wombats.name)).toEqual([]);
-  });
-
   test('sessions read as short day and time', () => {
     expect(sessionSummary([
       { weekday: 'Tuesday', start_time: '16:00', dates: 10 },
@@ -249,19 +233,10 @@ describe('class list grouped by weekday', () => {
     ]);
   });
 
-  test('a class on several days appears under each, and any of its rows picks the class', () => {
+  test('a class on several days appears under each', () => {
     const days = groupSessionsByWeekday(CLUBWORX);
     const stone = days.flatMap((d) => d.sessions).filter((s) => s.class_name === 'Stone Monkeys');
     expect(stone.map((s) => s.weekday)).toEqual(['Monday', 'Saturday']);
-
-    const picked = toggleChosenClass([], stone[1].class_name);
-    expect(picked.map((c) => c.class_name)).toEqual(['Stone Monkeys']);
-    expect(toggleChosenClass(picked, stone[0].class_name)).toEqual([]);
-  });
-
-  test('location chips are All plus each location in the term\'s events, alphabetical', () => {
-    expect(locationChips(CLUBWORX)).toEqual(['All', 'Main Wall', 'Squad Space']);
-    expect(locationChips([])).toEqual(['All']);
   });
 
   test('a location chip narrows the list to that location', () => {
@@ -286,31 +261,6 @@ describe('class list grouped by weekday', () => {
       ['Saturday', ['09:00 Stone Monkeys']],
     ]);
     expect(groupSessionsByWeekday(CLUBWORX, { location: 'Main Wall', search: 'wombats' })).toEqual([]);
-  });
-
-  test('when the filters hide everything, the message names the filters', () => {
-    expect(emptyFilterMessage({ location: 'Main Wall', search: 'wombats' }))
-      .toBe('No classes at Main Wall match "wombats". Clear the search or choose All.');
-    expect(emptyFilterMessage({ location: 'All', search: 'zzz' }))
-      .toBe('No classes match "zzz". Clear the search to see them all.');
-    expect(emptyFilterMessage({ location: 'Main Wall', search: '' }))
-      .toBe('No classes at Main Wall. Choose All to see them all.');
-  });
-
-  test('chosen class cards are in timetable order: first weekday, then start time', () => {
-    const chosen = ['Wombats', 'Punks in the Gym', 'Stone Monkeys']
-      .reduce((acc, name) => toggleChosenClass(acc, name), []);
-    expect(chosenInTimetableOrder(chosen, CLUBWORX).map((c) => c.class_name))
-      .toEqual(['Wombats', 'Stone Monkeys', 'Punks in the Gym']);
-  });
-
-  test('chosen classes not in the loaded list keep their order, after the rest', () => {
-    const chosen = ['Team', 'Punks in the Gym', 'Alpha', 'Wombats']
-      .reduce((acc, name) => toggleChosenClass(acc, name), []);
-    expect(chosenInTimetableOrder(chosen, CLUBWORX).map((c) => c.class_name))
-      .toEqual(['Wombats', 'Punks in the Gym', 'Team', 'Alpha']);
-    expect(chosenInTimetableOrder(chosen, []).map((c) => c.class_name))
-      .toEqual(['Team', 'Punks in the Gym', 'Alpha', 'Wombats']);
   });
 
   test('a session row reads as its start time and location', () => {

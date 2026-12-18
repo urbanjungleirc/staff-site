@@ -150,7 +150,6 @@ const classToForm = (c) => ({
   display_name: c.display_name ?? c.class_name,
   ages: c.ages ?? '',
   description: c.description ?? '',
-  sort_order: c.sort_order === null || c.sort_order === undefined ? '' : String(c.sort_order),
   invitation_only: c.invitation_only === true,
   fee: centsToDollars(c.non_refundable_fee_cents ?? 5000),
   class_name: c.class_name,
@@ -192,9 +191,19 @@ export function termToForm(term) {
     plan_two_id: term.plan_two?.id ?? '',
     plans_start_on: term.plans_start_on ?? '',
     another_day_price: centsToDollars(term.another_day_price_cents),
-    classes: (term.classes ?? []).map(classToForm),
+    classes: inOptionOrder(term.classes).map(classToForm),
   };
 }
+
+/**
+ * Options in the order parents see them (vouchers#180): sort order, then their
+ * place in the Worker's list — the Worker's own order. The cards keep this
+ * order, and the save writes each card's position as its sort order.
+ */
+const inOptionOrder = (classes) => (classes ?? [])
+  .map((c, i) => ({ c, i }))
+  .sort((a, b) => (a.c.sort_order ?? 0) - (b.c.sort_order ?? 0) || a.i - b.i)
+  .map(({ c }) => c);
 
 /**
  * "New term" started from another term (vouchers#176): the Worker's copy
@@ -206,7 +215,7 @@ export function copyToForm(copy) {
   return {
     ...blankForm(),
     another_day_price: centsToDollars(copy?.another_day_price_cents),
-    classes: (copy?.classes ?? []).map((c) => {
+    classes: inOptionOrder(copy?.classes).map((c) => {
       const option = classToForm({ ...c, id: null });
       newOptionSeq += 1;
       return {
@@ -261,9 +270,10 @@ export function formToPayload(form) {
     if (anotherDay === null) errors.push('The "another day" price is not an amount in dollars.');
   }
 
-  const classes = form.classes.map((c) => {
+  const classes = form.classes.map((c, position) => {
     const displayName = String(c.display_name ?? '').trim() || c.class_name;
-    const label = displayName;
+    const label = displayName || 'A new option';
+    if (!String(c.class_name ?? '').trim()) errors.push(`${label}: choose its Clubworx class.`);
     const price = dollarsToCents(c.term_price);
     if (price === null) errors.push(`${label}: enter the term price in dollars.`);
     const pairs = c.two_session ? (c.pairs ?? []) : [];
@@ -277,9 +287,6 @@ export function formToPayload(form) {
     const feeText = String(c.fee ?? '').trim();
     const fee = feeText === '' ? 5000 : dollarsToCents(feeText);
     if (fee === null) errors.push(`${label}: the non-refundable fee is not an amount in dollars.`);
-    const orderText = String(c.sort_order ?? '').trim();
-    const sortOrder = orderText === '' ? 0 : (/^-?\d+$/.test(orderText) ? Number(orderText) : null);
-    if (sortOrder === null) errors.push(`${label}: the sort order must be a whole number.`);
     const textOrNull = (v) => (String(v ?? '').trim() === '' ? null : String(v).trim());
     const addons = c.two_session ? [] : addonsToPayload(label, c.addons ?? [], errors);
     return {
@@ -287,7 +294,7 @@ export function formToPayload(form) {
       display_name: displayName,
       ages: textOrNull(c.ages),
       description: textOrNull(c.description),
-      sort_order: sortOrder,
+      sort_order: position, // the card's place on the page (vouchers#180)
       invitation_only: c.invitation_only === true,
       non_refundable_fee_cents: fee,
       class_name: c.class_name,
@@ -302,6 +309,7 @@ export function formToPayload(form) {
   // Display names are unique in a term (the Worker refuses a repeat, any case).
   const seenNames = new Set();
   for (const c of classes) {
+    if (!c.display_name) continue; // a new card with no name or class: already named above
     const key = c.display_name.toLowerCase();
     if (seenNames.has(key)) errors.push(`"${c.display_name}" is the name of two options — give each option its own name.`);
     seenNames.add(key);
@@ -362,20 +370,11 @@ function addonsToPayload(label, addons, errors) {
   });
 }
 
-// ── Classes ──────────────────────────────────────────────────────────────
-
-/**
- * Add a Clubworx class to the chosen list by name, or remove it. A session row
- * on any day picks its class: pass `row.class_name`.
- */
-export function toggleChosenClass(chosen, name) {
-  if (chosen.some((c) => c.class_name === name)) return chosen.filter((c) => c.class_name !== name);
-  return [...chosen, newOption(name, name)];
-}
+// ── Option cards (vouchers#169, #180) ────────────────────────────────────
 
 let newOptionSeq = 0;
 
-/** A new enrolment option on a Clubworx class (vouchers#169); `key` tells unsaved cards apart. */
+/** A new enrolment option (vouchers#169); `key` tells unsaved cards apart. */
 function newOption(className, displayName) {
   newOptionSeq += 1;
   return {
@@ -384,7 +383,6 @@ function newOption(className, displayName) {
     display_name: displayName,
     ages: '',
     description: '',
-    sort_order: '',
     invitation_only: false,
     fee: NON_REFUNDABLE_FEE_DEFAULT,
     class_name: className,
@@ -419,16 +417,63 @@ export function newAddon() {
 export const optionKey = (option) => option.id ?? option.key;
 
 /**
- * Another option on a Clubworx class already chosen (e.g. Team beside Punks,
- * both on "Punks in the Gym & Team"). Its name starts blank for staff to fill in.
+ * "Add a card": a new option at the end, sold as one day a week, its Clubworx
+ * class and name blank for staff to fill in. Picking a class another card
+ * already uses makes a second option on it (Team beside Punks).
  */
-export function addOption(chosen, className) {
-  return [...chosen, newOption(className, '')];
+export function addCard(chosen) {
+  return [...chosen, newOption('', '')];
 }
 
 /** Remove one option. */
 export function removeOption(chosen, option) {
   return chosen.filter((c) => c !== option);
+}
+
+/**
+ * The up (-1) and down (+1) arrows: the cards with `option` moved one place.
+ * Unchanged at either end. The save sends each card's position as its sort order.
+ */
+export function moveCard(chosen, option, step) {
+  const from = chosen.indexOf(option);
+  const to = from + step;
+  if (from === -1 || to < 0 || to >= chosen.length) return chosen;
+  const out = [...chosen];
+  [out[from], out[to]] = [out[to], out[from]];
+  return out;
+}
+
+/** How a card is sold: the option's one-day or two-day kind, in words. */
+export const SOLD_AS = [
+  { value: 'one_day', label: 'One day a week' },
+  { value: 'fixed_pair', label: 'Fixed pair of days' },
+];
+
+export const soldAs = (option) => (option?.two_session === true ? 'fixed_pair' : 'one_day');
+
+/**
+ * Set how a card is sold. Its pairs and add-ons are kept on the card, but only
+ * a fixed pair's pairs and a one-day card's add-ons are sent on save.
+ */
+export function setSoldAs(option, value) {
+  option.two_session = value === 'fixed_pair';
+  return option;
+}
+
+const andList = (names) => (names.length < 2 ? names.join('')
+  : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/**
+ * The staff-only note on a card whose Clubworx class another option in the
+ * term also uses — they share its places — or null. Never sent to parents.
+ */
+export function sharesPlacesNote(options, option) {
+  const name = String(option?.class_name ?? '').trim();
+  if (!name) return null;
+  const others = (options ?? [])
+    .filter((o) => o !== option && String(o.class_name ?? '').trim() === name)
+    .map((o) => String(o.display_name ?? '').trim() || o.class_name);
+  return others.length ? `Shares places with ${andList(others)}` : null;
 }
 
 // ── The Clubworx class list, laid out like the timetable (vouchers#157) ──
@@ -485,47 +530,6 @@ export function slotLabel(session) {
 
 /** The chip that shows every location; the default. */
 export const ALL_LOCATIONS = 'All';
-
-/** Location chips: All, then each location the term's sessions are at, A–Z. */
-export function locationChips(classes) {
-  const names = new Set();
-  for (const c of classes ?? []) {
-    for (const s of c.sessions ?? []) if (s.location_name) names.add(s.location_name);
-  }
-  return [ALL_LOCATIONS, ...[...names].sort((a, b) => a.localeCompare(b))];
-}
-
-/** What to say when the chip and search together hide every class. */
-export function emptyFilterMessage({ location = null, search = '' } = {}) {
-  const at = location && location !== ALL_LOCATIONS ? location : null;
-  const text = String(search ?? '').trim();
-  if (at && text) return `No classes at ${at} match "${text}". Clear the search or choose All.`;
-  if (text) return `No classes match "${text}". Clear the search to see them all.`;
-  if (at) return `No classes at ${at}. Choose All to see them all.`;
-  return 'No classes to show.';
-}
-
-/**
- * The chosen classes sorted by their first weekly session (Monday first, then
- * start time), read from the loaded Clubworx list. Classes not in that list
- * (e.g. nothing loaded yet) keep their order, after the rest. Returns the same
- * objects, so the cards still edit the form.
- */
-export function chosenInTimetableOrder(chosen, classes) {
-  const first = new Map();
-  for (const c of classes ?? []) {
-    const earliest = [...(c.sessions ?? [])].sort(bySlot)[0];
-    if (earliest) first.set(c.name, earliest);
-  }
-  return (chosen ?? [])
-    .map((c, i) => ({ c, i, slot: first.get(c.class_name) }))
-    .sort((a, b) => {
-      if (a.slot && b.slot) return bySlot(a.slot, b.slot) || a.c.class_name.localeCompare(b.c.class_name);
-      if (a.slot || b.slot) return a.slot ? -1 : 1;
-      return a.i - b.i;
-    })
-    .map(({ c }) => c);
-}
 
 /**
  * The class list to lay out: what was just read from Clubworx, or — when this
@@ -746,4 +750,53 @@ export function noSessionsWarning(option, classes) {
   const c = classes.find((x) => x.name === option.class_name);
   if (c?.sessions?.length) return null;
   return `${option.class_name} has no sessions between the term dates, so parents will see "No sessions this term" and cannot pick it. Check the class name or the term dates in Clubworx.`;
+}
+
+// ── The card's Clubworx class picker (vouchers#180) ──────────────────────
+
+/** A class's days and start times, Monday first, e.g. "Monday 4:30 pm · Saturday 9:00 am"; '' if not in `classes`. */
+export function classWhen(name, classes) {
+  const c = (classes ?? []).find((x) => x.name === name);
+  return [...new Set([...(c?.sessions ?? [])].sort(bySlot).map(sessionWhen))].join(' · ');
+}
+
+/**
+ * The card's class picker (a combobox, never a native select): the classes
+ * grouped by the weekdays they run, Monday first, each day's classes by their
+ * start time that day. A class on several days is under each; every entry
+ * reads with all its days and times. Classes with no sessions in the term come
+ * last. The card's own class leads, under "Saved choice", when the list does
+ * not hold it, so a saved choice is never silently dropped.
+ *
+ * @returns {{weekday: string, classes: {name: string, when: string}[]}[]}
+ */
+export function classPickerGroups(classes, current = '') {
+  const byDay = new Map();
+  const idle = [];
+  for (const c of classes ?? []) {
+    const when = classWhen(c.name, classes);
+    if (!c.sessions?.length) {
+      idle.push({ name: c.name, when: 'No sessions this term' });
+      continue;
+    }
+    for (const s of c.sessions) {
+      const day = byDay.get(s.weekday) ?? new Map();
+      const seen = day.get(c.name);
+      if (!seen || String(s.start_time) < String(seen.start_time)) day.set(c.name, { name: c.name, when, start_time: s.start_time });
+      byDay.set(s.weekday, day);
+    }
+  }
+  const groups = [...byDay.keys()]
+    .sort((a, b) => dayRank(a) - dayRank(b))
+    .map((weekday) => ({
+      weekday,
+      classes: [...byDay.get(weekday).values()]
+        .sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)) || a.name.localeCompare(b.name))
+        .map(({ name, when }) => ({ name, when })),
+    }));
+  if (idle.length) groups.push({ weekday: 'No sessions this term', classes: idle.sort((a, b) => a.name.localeCompare(b.name)) });
+  if (current && !(classes ?? []).some((c) => c.name === current)) {
+    groups.unshift({ weekday: 'Saved choice', classes: [{ name: current, when: classes?.length ? 'Not in the sessions read for this term' : '' }] });
+  }
+  return groups;
 }
