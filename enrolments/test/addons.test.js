@@ -84,28 +84,23 @@ describe('add-ons on the form', () => {
   });
 
   test('names what is wrong with an add-on, in words', () => {
-    const form = termToForm(TERM);
-    form.another_day_price = 'a lot';
-    form.classes[0].addons = [
-      { ...newAddon(), class_name: PUNKS, weekdays: ['Friday'], price: '100' },
-      { ...newAddon(), display_name: 'Extra', weekdays: ['Friday'], price: '100' },
-      { ...newAddon(), display_name: 'Extra two', class_name: PUNKS, price: '100' },
-      { ...newAddon(), display_name: 'Extra three', class_name: PUNKS, weekdays: ['Friday'], price: 'free', fee: 'none' },
-    ];
-    expect(formToPayload(form).errors).toEqual([
-      'The "another day" price is not an amount in dollars.',
-      'Stone Monkeys: give each add-on a name.',
-      'Stone Monkeys: Extra — choose the Clubworx class it books.',
-      'Stone Monkeys: Extra two — tick at least one weekday.',
-      'Stone Monkeys: Extra three — enter its price in dollars.',
-      'Stone Monkeys: Extra three — the non-refundable fee is not an amount in dollars.',
-    ]);
-  });
-
-  test('two add-ons of one option cannot share a name', () => {
-    const form = termToForm(TERM);
-    form.classes[0].addons.push({ ...form.classes[0].addons[0], id: null, key: 'k2', display_name: 'team development' });
-    expect(formToPayload(form).errors).toEqual(['Stone Monkeys: "team development" is the name of two add-ons — give each its own name.']);
+    const errorsFor = (addon, change = () => {}) => {
+      const form = termToForm(TERM);
+      form.classes[0].addons = [{ ...newAddon(), ...addon }];
+      change(form);
+      return formToPayload(form).errors;
+    };
+    expect(errorsFor({ class_name: PUNKS, weekdays: ['Friday'], price: '100' }, (f) => { f.another_day_price = 'a lot'; }))
+      .toEqual(['The "another day" price is not an amount in dollars.', 'Stone Monkeys: give each add-on a name.']);
+    expect(errorsFor({ display_name: 'Extra', weekdays: ['Friday'], price: '100' }))
+      .toEqual(['Stone Monkeys: Extra — choose the Clubworx class it books.']);
+    expect(errorsFor({ display_name: 'Extra two', class_name: PUNKS, price: '100' }))
+      .toEqual(['Stone Monkeys: Extra two — tick at least one weekday.']);
+    expect(errorsFor({ display_name: 'Extra three', class_name: PUNKS, weekdays: ['Friday'], price: 'free', fee: 'none' }))
+      .toEqual([
+        'Stone Monkeys: Extra three — enter its price in dollars.',
+        'Stone Monkeys: Extra three — the non-refundable fee is not an amount in dollars.',
+      ]);
   });
 });
 

@@ -422,8 +422,9 @@ enrolments/settings-logic.js - term form <-> Worker body, pure and unit tested: 
                           Sold as one day / fixed pair; the class picker grouped
                           by weekday; the staff-only "Shares places with" note),
                           a two-day option's pairs of session groups, the
-                          term-wide "another day" price and each option's named
-                          add-ons; the late-start warning ("Plans start on"
+                          term-wide "another day" price and a one-day option's
+                          one special add-on (vouchers#185: at most one, its
+                          class from the card's class picker); the late-start warning ("Plans start on"
                           after the first class: sessions read on the page,
                           else saved, else the first day of term); and a new
                           term's copy of the latest term's options, pairs and
