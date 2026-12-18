@@ -33,9 +33,15 @@ const TERM = '00000000-0000-4000-8000-000000000001';
 describe('FILTERS', () => {
   test('the spec\'s five plus all, in the order staff work through them', () => {
     expect(FILTERS.map((f) => f.key)).toEqual([
-      'all', 'needs_follow_up', 'needs_review', 'waiver_outstanding', 'held', 'paid', 'refunded',
+      'all', 'needs_follow_up', 'needs_review', 'waiver_outstanding', 'held', 'paid', 'refunded', 'invitation',
     ]);
     expect(FILTERS.find((f) => f.key === 'needs_follow_up').label).toBe('Needs follow-up');
+  });
+
+  test('an Invitation only chip whose list and CSV ask the Worker for the invitation view (vouchers#182)', () => {
+    expect(FILTERS.find((f) => f.key === 'invitation').label).toBe('Invitation only');
+    expect(listPath(TERM, { status: 'invitation' }, true))
+      .toBe(`/v1/staff/enrolments/terms/${TERM}/enrolments.csv?status=invitation`);
   });
 });
 
