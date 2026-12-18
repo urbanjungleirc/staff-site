@@ -444,16 +444,14 @@ export function newAddon() {
 /** Whether a card shows its "Special add-on" section: one-day cards only (vouchers#185). */
 export const showsSpecialAddon = (option) => option?.two_session !== true;
 
-/** Give a one-day card its special add-on, blank; a card that has one keeps it (vouchers#185). */
+/** The card with its special add-on, blank; a card that has one is returned as it is (vouchers#185). */
 export function addSpecialAddon(option) {
-  if (!(option.addons ?? []).length) option.addons = [newAddon()];
-  return option;
+  return (option.addons ?? []).length ? option : { ...option, addons: [newAddon()] };
 }
 
-/** Take a card's special add-on away (vouchers#185). */
+/** The card without its special add-on (vouchers#185). */
 export function removeSpecialAddon(option) {
-  option.addons = [];
-  return option;
+  return { ...option, addons: [] };
 }
 
 /** A card's stable key: the option's id, or the key it was given when added. */
@@ -495,27 +493,27 @@ export const SOLD_AS = [
 export const soldAs = (option) => (option?.two_session === true ? 'fixed_pair' : 'one_day');
 
 /**
- * Set how a card is sold. Its pairs and add-ons are kept on the card, but only
- * a fixed pair's pairs and a one-day card's add-ons are sent on save.
+ * The card sold another way. Its pairs and add-ons are kept on the card, but
+ * only a fixed pair's pairs and a one-day card's add-ons are sent on save.
  */
 export function setSoldAs(option, value) {
-  option.two_session = value === 'fixed_pair';
-  return option;
+  return { ...option, two_session: value === 'fixed_pair' };
 }
 
 /**
- * The "Allow a second day" tick (vouchers#183). Ticking it on a card whose
- * price is blank fills in the first other ticked card's price, so today's one
- * price is typed once. Unticking keeps the typed price for a later tick.
+ * The card with "Allow a second day" ticked or not (vouchers#183). Ticking it
+ * on a card whose price is blank fills in the first other ticked card's price,
+ * so today's one price is typed once. Unticking keeps the typed price for a
+ * later tick. `options` = all the cards, to find that price.
  */
 export function setAllowSecondDay(options, option, on) {
-  option.allow_second_day = on === true;
-  if (option.allow_second_day && String(option.second_day_price ?? '').trim() === '') {
+  const next = { ...option, allow_second_day: on === true };
+  if (next.allow_second_day && String(next.second_day_price ?? '').trim() === '') {
     const other = options.find((o) => o !== option && o.allow_second_day && !o.two_session
       && dollarsToCents(o.second_day_price) !== null);
-    if (other) option.second_day_price = other.second_day_price;
+    if (other) next.second_day_price = other.second_day_price;
   }
-  return option;
+  return next;
 }
 
 const andList = (names) => (names.length < 2 ? names.join('')

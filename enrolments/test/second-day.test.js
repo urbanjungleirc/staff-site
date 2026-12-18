@@ -49,34 +49,36 @@ describe('the second-day price on each card', () => {
   test('ticking "Allow a second day" fills the price in from the other cards', () => {
     const form = termToForm(TERM);
     const punks = form.classes[2];
-    setAllowSecondDay(form.classes, punks, true);
-    expect(punks).toMatchObject({ allow_second_day: true, second_day_price: '100.00' });
+    form.classes[2] = setAllowSecondDay(form.classes, punks, true);
+    expect(form.classes[2]).toMatchObject({ allow_second_day: true, second_day_price: '100.00' });
+    // A new card: the one passed in is left as it was.
+    expect(punks.allow_second_day).toBe(false);
     expect(prices(formToPayload(form).payload)).toEqual([10000, 12000, 10000]);
   });
 
   test('a price already typed is kept; with no other card priced the price starts blank', () => {
     const form = termToForm(TERM);
     form.classes[2].second_day_price = '90';
-    setAllowSecondDay(form.classes, form.classes[2], true);
+    form.classes[2] = setAllowSecondDay(form.classes, form.classes[2], true);
     expect(form.classes[2].second_day_price).toBe('90');
 
     const cards = addCard([]);
-    setAllowSecondDay(cards, cards[0], true);
+    cards[0] = setAllowSecondDay(cards, cards[0], true);
     expect(cards[0]).toMatchObject({ allow_second_day: true, second_day_price: '' });
   });
 
   test('unticking sends no second-day price; ticking again brings the typed price back', () => {
     const form = termToForm(TERM);
-    setAllowSecondDay(form.classes, form.classes[1], false);
+    form.classes[1] = setAllowSecondDay(form.classes, form.classes[1], false);
     expect(prices(formToPayload(form).payload)).toEqual([10000, null, null]);
-    setAllowSecondDay(form.classes, form.classes[1], true);
+    form.classes[1] = setAllowSecondDay(form.classes, form.classes[1], true);
     expect(prices(formToPayload(form).payload)).toEqual([10000, 12000, null]);
   });
 
   test('a card sold as a fixed pair of days sends no second-day price', () => {
     const form = termToForm(TERM);
-    const card = form.classes[0];
-    setSoldAs(card, 'fixed_pair');
+    const card = setSoldAs(form.classes[0], 'fixed_pair');
+    form.classes[0] = card;
     card.pairs = [{ id: null, key: 'k',
       main: { class_name: 'Wombats', weekday: 'Tuesday', start_time: '16:00', location_name: null },
       partner: { class_name: 'Wombats', weekday: 'Thursday', start_time: '16:00', location_name: null } }];

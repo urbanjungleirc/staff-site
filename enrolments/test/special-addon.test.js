@@ -48,33 +48,34 @@ describe('the special add-on of a one-day card', () => {
 
   test('adding gives the card one blank add-on, and adding again keeps that one', () => {
     const form = termToForm({ ...TERM, classes: [{ ...TERM.classes[0], addons: [] }] });
-    const card = form.classes[0];
-    addSpecialAddon(card);
+    const blank = form.classes[0];
+    const card = addSpecialAddon(blank);
+    expect(blank.addons).toEqual([]);
     expect(card.addons).toHaveLength(1);
     expect(card.addons[0]).toMatchObject({ id: null, display_name: '', class_name: '', weekdays: [], fee: '' });
     card.addons[0].display_name = 'Team Development';
-    addSpecialAddon(card);
-    expect(card.addons.map((a) => a.display_name)).toEqual(['Team Development']);
+    expect(addSpecialAddon(card).addons.map((a) => a.display_name)).toEqual(['Team Development']);
   });
 
   test('removing it leaves the card with none', () => {
     const form = termToForm(TERM);
-    removeSpecialAddon(form.classes[0]);
+    const had = form.classes[0];
+    form.classes[0] = removeSpecialAddon(had);
     expect(formToPayload(form).payload.classes[0].addons).toEqual([]);
+    expect(had.addons).toHaveLength(1);
   });
 
   test('the section shows on a one-day card and is hidden on a fixed-pair card, which sends no add-on', () => {
     const form = termToForm(TERM);
+    expect(showsSpecialAddon(form.classes[0])).toBe(true);
+    form.classes[0] = setSoldAs(form.classes[0], 'fixed_pair');
     const card = form.classes[0];
-    expect(showsSpecialAddon(card)).toBe(true);
-    setSoldAs(card, 'fixed_pair');
     expect(showsSpecialAddon(card)).toBe(false);
     card.pairs = [{ id: null, key: 'k',
       main: { class_name: PG_TEAM, weekday: 'Monday', start_time: '17:00', location_name: null },
       partner: { class_name: PG_TEAM, weekday: 'Wednesday', start_time: '17:00', location_name: null } }];
     expect(formToPayload(form).payload.classes[0].addons).toEqual([]);
-    setSoldAs(card, 'one_day');
-    expect(showsSpecialAddon(card)).toBe(true);
+    expect(showsSpecialAddon(setSoldAs(card, 'one_day'))).toBe(true);
   });
 
   test('an add-on with no class or no day is refused, in words', () => {

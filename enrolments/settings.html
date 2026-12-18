@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=12';
+    import * as logic from './settings-logic.js?v=13';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     window.enrolmentSettingsLogic = logic;
@@ -981,12 +981,17 @@
           return window.enrolmentSettingsLogic.soldAs(c);
         },
 
+        // The card helpers return a new card; it takes the old one's place (same key, so the DOM stays).
+        replaceCard(c, next) {
+          this.form.classes = this.form.classes.map((o) => (o === c ? next : o));
+        },
+
         setSoldAsOf(c, value) {
-          window.enrolmentSettingsLogic.setSoldAs(c, value);
+          this.replaceCard(c, window.enrolmentSettingsLogic.setSoldAs(c, value));
         },
 
         setAllowSecondDayOf(c, on) {
-          window.enrolmentSettingsLogic.setAllowSecondDay(this.form.classes, c, on);
+          this.replaceCard(c, window.enrolmentSettingsLogic.setAllowSecondDay(this.form.classes, c, on));
         },
 
         // The card's class picker: the loaded (or saved) classes by weekday, with days and times.
@@ -1014,11 +1019,11 @@
         },
 
         addSpecialAddonOf(c) {
-          window.enrolmentSettingsLogic.addSpecialAddon(c);
+          this.replaceCard(c, window.enrolmentSettingsLogic.addSpecialAddon(c));
         },
 
         removeSpecialAddonOf(c) {
-          window.enrolmentSettingsLogic.removeSpecialAddon(c);
+          this.replaceCard(c, window.enrolmentSettingsLogic.removeSpecialAddon(c));
         },
 
         chooseAddonClass(a, name) {

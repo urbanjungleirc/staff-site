@@ -168,14 +168,15 @@ describe('Sold as', () => {
     const monkeys = form.classes[1];
     monkeys.pairs = [{ id: null, key: 'k', main: { ...MON }, partner: { ...WED } }];
 
-    setSoldAs(monkeys, 'fixed_pair');
-    expect(soldAs(monkeys)).toBe('fixed_pair');
+    form.classes[1] = setSoldAs(monkeys, 'fixed_pair');
+    expect(soldAs(form.classes[1])).toBe('fixed_pair');
+    expect(soldAs(monkeys)).toBe('one_day');
     let sent = formToPayload(form).payload.classes[1];
     expect(sent).toMatchObject({ two_session: true, addons: [] });
     expect(sent.pairs).toHaveLength(1);
 
-    setSoldAs(monkeys, 'one_day');
-    expect(soldAs(monkeys)).toBe('one_day');
+    form.classes[1] = setSoldAs(form.classes[1], 'one_day');
+    expect(soldAs(form.classes[1])).toBe('one_day');
     sent = formToPayload(form).payload.classes[1];
     expect(sent).toMatchObject({ two_session: false, pairs: [] });
     expect(sent.addons.map((a) => a.display_name)).toEqual(['Team Development']);
