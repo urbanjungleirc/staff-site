@@ -51,7 +51,7 @@ describe('the special add-on of a one-day card', () => {
     const card = form.classes[0];
     addSpecialAddon(card);
     expect(card.addons).toHaveLength(1);
-    expect(card.addons[0]).toMatchObject({ id: null, display_name: '', class_name: '', weekdays: [], fee: '50.00' });
+    expect(card.addons[0]).toMatchObject({ id: null, display_name: '', class_name: '', weekdays: [], fee: '' });
     card.addons[0].display_name = 'Team Development';
     addSpecialAddon(card);
     expect(card.addons.map((a) => a.display_name)).toEqual(['Team Development']);

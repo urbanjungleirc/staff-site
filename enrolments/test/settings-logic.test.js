@@ -126,10 +126,11 @@ describe('form ↔ term', () => {
       plan_one_id: '41',
       plan_two_id: '42',
       plans_start_on: '2027-01-19',
+      non_refundable_fee_cents: 5000,
       classes: [
         {
           id: 'c1', display_name: 'Stone Monkeys', ages: null, description: null, sort_order: 0,
-          invitation_only: false, non_refundable_fee_cents: 5000,
+          invitation_only: false, non_refundable_fee_cents: null,
           class_name: 'Stone Monkeys', location_name: null, term_price_cents: 25000, two_session: false,
           another_day_price_cents: null, pairs: [],
           addons: [{
@@ -139,7 +140,7 @@ describe('form ↔ term', () => {
         },
         {
           id: 'c2', display_name: 'Team', ages: null, description: null, sort_order: 1,
-          invitation_only: false, non_refundable_fee_cents: 5000,
+          invitation_only: false, non_refundable_fee_cents: null,
           class_name: 'Team', location_name: null, term_price_cents: 48000, two_session: true,
           another_day_price_cents: null, addons: [],
           pairs: [{
