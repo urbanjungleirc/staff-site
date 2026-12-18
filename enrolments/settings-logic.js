@@ -705,3 +705,45 @@ export function lateStartWarning(form, savedClasses, readClasses) {
   const [, m, d] = first.split('-').map(Number);
   return `The membership starts after the first class (${weekdayOf(first).slice(0, 3)} ${d} ${MONTHS[m - 1]}) — children won’t be covered for it.`;
 }
+
+// ── vouchers#178 ─────────────────────────────────────────────────────────
+
+const sessionWhen = (s) => `${s.weekday} ${clock(s.start_time)}`;
+
+/**
+ * The add-on's "Clubworx class it books" choices for the combobox: one per
+ * class, each with its days and start times sorted by weekday then time, the
+ * classes by their first session. The add-on's own class stays first when the
+ * list does not hold it, so a saved choice is never silently dropped.
+ *
+ * @returns {{name: string, when: string}[]}
+ */
+export function addonClassChoices(classes, current) {
+  const list = (classes ?? []).map((c) => {
+    const sessions = [...(c.sessions ?? [])].sort(bySlot);
+    const when = [...new Set(sessions.map(sessionWhen))].join(' · ');
+    return { name: c.name, first: sessions[0], when: when || 'No sessions this term' };
+  });
+  list.sort((a, b) => {
+    if (a.first && b.first) return bySlot(a.first, b.first) || a.name.localeCompare(b.name);
+    if (a.first || b.first) return a.first ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+  const out = list.map(({ name, when }) => ({ name, when }));
+  if (current && !out.some((c) => c.name === current)) {
+    out.unshift({ name: current, when: out.length ? 'Not in the sessions read for this term' : '' });
+  }
+  return out;
+}
+
+/**
+ * An option whose Clubworx class has no sessions between the term dates, in
+ * words, or null — the cause of "No sessions this term" on the parent page.
+ * Silent until sessions have been read (here or saved with the term).
+ */
+export function noSessionsWarning(option, classes) {
+  if (!classes?.length || !option?.class_name) return null;
+  const c = classes.find((x) => x.name === option.class_name);
+  if (c?.sessions?.length) return null;
+  return `${option.class_name} has no sessions between the term dates, so parents will see "No sessions this term" and cannot pick it. Check the class name or the term dates in Clubworx.`;
+}

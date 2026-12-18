@@ -65,3 +65,24 @@
 .dp-day.dp-selected { background: #8b1c23; color: #fff; font-weight: 700; }
 .dp-day:disabled { opacity: 0.28; cursor: default; }
 .dp-empty { pointer-events: none; }
+
+/* The portal's own confirm box (confirm-dialog.js, vouchers#178): no native dialogs. */
+.confirm-backdrop {
+  position: fixed; inset: 0; z-index: 60; background: rgba(17, 24, 39, 0.45);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.confirm-box {
+  background: #fff; border-radius: 18px; box-shadow: 0 20px 50px rgba(17, 24, 39, 0.25);
+  max-width: 440px; width: 100%; padding: 20px;
+}
+.confirm-text { white-space: pre-line; font-size: 0.92rem; color: #1f2937; line-height: 1.45; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+/* The waiting ring, as school-booking.html's (#112). */
+.spinner {
+  display: inline-block; width: 0.85rem; height: 0.85rem; flex: none; border-radius: 9999px;
+  border: 2px solid currentColor; border-top-color: transparent; animation: uj-spin 0.8s linear infinite;
+  vertical-align: -2px;
+}
+@keyframes uj-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
