@@ -7,6 +7,7 @@ import {
   perthDateTime,
   enrolmentBadge,
   orderBadge,
+  splitOrders,
   attentionNotes,
   canRetry,
   canResendConfirmation,
@@ -101,8 +102,8 @@ describe('orderBadge', () => {
   test.each([
     ['held', 'Hold — not paid yet', 'info'],
     ['paid', 'Paid', 'ok'],
-    ['expired', 'Hold expired', 'muted'],
-    ['released', 'Hold refused', 'muted'],
+    ['expired', 'Unfinished — not paid', 'muted'],
+    ['released', 'Unfinished — places not held', 'muted'],
     ['refunded', 'Refunded', 'error'],
   ])('%s', (status, label, tone) => {
     expect(orderBadge(status)).toEqual({ label, tone });
@@ -311,5 +312,24 @@ describe('clubworxWithdrawLines', () => {
   test('none when nothing was refunded this time', () => {
     expect(clubworxWithdrawLines({ clubworx_withdraw: [] })).toEqual([]);
     expect(clubworxWithdrawLines(null)).toEqual([]);
+  });
+});
+
+describe('splitOrders (vouchers#178)', () => {
+  const orders = [
+    { id: 1, status: 'paid' }, { id: 2, status: 'expired' }, { id: 3, status: 'held' },
+    { id: 4, status: 'released' }, { id: 5, status: 'refunded' },
+  ];
+
+  test('unfinished checkouts (expired or released) go behind the toggle, the rest keep their order', () => {
+    const { shown, unfinished } = splitOrders(orders);
+    expect(shown.map((o) => o.id)).toEqual([1, 3, 5]);
+    expect(unfinished.map((o) => o.id)).toEqual([2, 4]);
+  });
+
+  test('a search shows every match: nothing is hidden', () => {
+    const { shown, unfinished } = splitOrders(orders, { query: 'smith' });
+    expect(shown).toHaveLength(5);
+    expect(unfinished).toEqual([]);
   });
 });

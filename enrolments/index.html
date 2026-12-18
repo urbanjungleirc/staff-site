@@ -49,11 +49,13 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so the global exists before any expression evaluates. -->
   <script type="module">
-    import * as logic from './dashboard-logic.js?v=4';
+    import * as logic from './dashboard-logic.js?v=5';
+    import * as confirmDialog from './confirm-dialog.js?v=1';
     window.enrolmentDashboardLogic = logic;
+    window.enrolmentConfirmDialog = confirmDialog;
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-  <link rel="stylesheet" href="controls.css?v=1">
+  <link rel="stylesheet" href="controls.css?v=2">
   <style>
     [x-cloak] { display: none !important; }
 
@@ -256,7 +258,7 @@
           <div class="space-y-4">
             <p x-show="!busy && !orders.length" class="panel text-sm text-neutral-500">Nobody matches this view.</p>
 
-            <template x-for="o in orders" :key="o.id">
+            <template x-for="o in visibleOrders()" :key="o.id">
               <section class="panel !py-5">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -387,11 +389,29 @@
                 </div>
               </section>
             </template>
+
+            <!-- Unfinished checkouts, folded away (vouchers#178). -->
+            <button type="button" class="btn btn-quiet w-full" x-show="splitOrders().unfinished.length"
+              @click="showUnfinished = !showUnfinished" :aria-expanded="showUnfinished.toString()"
+              x-text="(showUnfinished ? 'Hide ' : 'Show ') + unfinishedLabel()"></button>
           </div>
         </template>
       </div>
     </template>
   </main>
+
+  <!-- The portal's own confirm box (confirm-dialog.js, vouchers#178). -->
+  <div class="confirm-backdrop" x-show="confirmBox" x-cloak x-transition.opacity
+       @keydown.escape.window="answerConfirm(false)" @click.self="answerConfirm(false)">
+    <div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">
+      <p id="confirm-text" class="confirm-text" x-text="confirmBox?.text"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-quiet" @click="answerConfirm(false)">Cancel</button>
+        <button type="button" class="btn btn-primary" x-ref="confirmOk" @click="answerConfirm(true)"
+                x-effect="confirmBox && $nextTick(() => $refs.confirmOk.focus())" x-text="confirmBox?.okLabel"></button>
+      </div>
+    </div>
+  </div>
 
   <script>
     const IS_LOCAL = ['localhost', '127.0.0.1'].includes(window.location.hostname);
@@ -421,10 +441,11 @@
       'attentionNotes', 'canRetry', 'canResendConfirmation', 'csvFilename', 'retryResultText', 'reviewReasonText',
       'canMarkDone', 'doneConfirmText', 'doneResultText',
       'canRefund', 'refundAmountCents', 'refundCheck', 'refundResultText', 'clubworxWithdrawLines',
-      'canRefundLine', 'lineRefundSummary', 'lineRefundCheck', 'lineRefundResultText'];
+      'canRefundLine', 'lineRefundSummary', 'lineRefundCheck', 'lineRefundResultText', 'splitOrders'];
 
     function enrolmentDashboard() {
       return {
+        ...window.enrolmentConfirmDialog?.confirmDialogState(),
         loading: true,
         loadError: '',
         scriptStale: false,
@@ -435,6 +456,7 @@
         status: 'all',
         query: '',
         orders: [],
+        showUnfinished: false,
         counts: {},
         busy: false,
         actionBusy: false,
@@ -454,7 +476,10 @@
 
         async init() {
           const logic = window.enrolmentDashboardLogic;
-          const missing = REQUIRED_LOGIC.filter((k) => typeof logic?.[k] !== 'function');
+          const missing = [
+            ...REQUIRED_LOGIC.filter((k) => typeof logic?.[k] !== 'function'),
+            ...(typeof window.enrolmentConfirmDialog?.confirmDialogState === 'function' ? [] : ['confirmDialogState']),
+          ];
           if (missing.length || !Array.isArray(logic?.FILTERS)) {
             this.scriptStale = true;
             this.loading = false;
@@ -551,7 +576,7 @@
 
         // ── Actions ───────────────────────────────────────────────────
         async retry(e) {
-          if (!window.confirm(`Retry the failed steps for ${e.child_name} (${e.class_name})?`)) return;
+          if (!(await this.askConfirm(`Retry the failed steps for ${e.child_name} (${e.class_name})?`, 'Retry'))) return;
           await this.act(async () => {
             const res = await this.api(`${BASE}/enrolments/${encodeURIComponent(e.id)}/retry`, { method: 'POST', body: {} });
             return ['ok', window.enrolmentDashboardLogic.retryResultText(e, res)];
@@ -560,7 +585,7 @@
 
         async markDone(e) {
           const logic = window.enrolmentDashboardLogic;
-          if (!window.confirm(logic.doneConfirmText(e))) return;
+          if (!(await this.askConfirm(logic.doneConfirmText(e), 'Mark done'))) return;
           await this.act(async () => {
             await this.api(`${BASE}/enrolments/${encodeURIComponent(e.id)}/done`, { method: 'POST', body: {} });
             return ['ok', logic.doneResultText(e)];
@@ -568,7 +593,7 @@
         },
 
         async resendConfirmation(o) {
-          if (!window.confirm(`Email the enrolment confirmation to ${o.email}?`)) return;
+          if (!(await this.askConfirm(`Email the enrolment confirmation to ${o.email}?`, 'Send email'))) return;
           await this.act(async () => {
             await this.api(`${BASE}/orders/${encodeURIComponent(o.id)}/resend-confirmation`, { method: 'POST', body: {} });
             return ['ok', `Confirmation sent to ${o.email}.`];
@@ -576,7 +601,7 @@
         },
 
         async waiverReceived(e) {
-          if (!window.confirm(`Mark ${e.child_name}'s waiver as received?`)) return;
+          if (!(await this.askConfirm(`Mark ${e.child_name}'s waiver as received?`, 'Mark received'))) return;
           await this.act(async () => {
             await this.api(`${BASE}/enrolments/${encodeURIComponent(e.id)}/waiver`, { method: 'POST', body: { outstanding: false } });
             return ['ok', `${e.child_name}'s waiver is marked received.`];
@@ -585,7 +610,7 @@
 
         async markReviewed(e) {
           const why = window.enrolmentDashboardLogic.reviewReasonText(e.review_reason);
-          if (!window.confirm(`${e.child_name}: a new Clubworx contact was made because ${why}.\n\nHave you checked it in Clubworx (merged any duplicate)?`)) return;
+          if (!(await this.askConfirm(`${e.child_name}: a new Clubworx contact was made because ${why}.\n\nHave you checked it in Clubworx (merged any duplicate)?`, 'Mark reviewed'))) return;
           await this.act(async () => {
             await this.api(`${BASE}/enrolments/${encodeURIComponent(e.id)}/review`, { method: 'POST', body: { needs_review: false } });
             return ['ok', `${e.child_name}'s contact is marked reviewed.`];
@@ -667,6 +692,15 @@
         when(iso) { return window.enrolmentDashboardLogic.perthDateTime(iso); },
         sessions(s) { return window.enrolmentDashboardLogic.sessionsText(s); },
         orderBadge(o) { return window.enrolmentDashboardLogic.orderBadge(o.status); },
+        splitOrders() { return window.enrolmentDashboardLogic.splitOrders(this.orders, { query: this.query }); },
+        visibleOrders() {
+          const { shown, unfinished } = this.splitOrders();
+          return this.showUnfinished ? [...shown, ...unfinished] : shown;
+        },
+        unfinishedLabel() {
+          const n = this.splitOrders().unfinished.length;
+          return `${n} unfinished checkout${n === 1 ? '' : 's'}`;
+        },
         enrolmentBadge(e) { return window.enrolmentDashboardLogic.enrolmentBadge(e.status); },
         notes(o) { return window.enrolmentDashboardLogic.attentionNotes(o); },
         chipTone(tone) { return TONE_CLASSES.chip[tone] ?? ''; },

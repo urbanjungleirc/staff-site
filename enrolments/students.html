@@ -40,12 +40,14 @@
     import * as logic from './students-logic.js?v=2';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
+    import * as confirmDialog from './confirm-dialog.js?v=1';
+    window.enrolmentConfirmDialog = confirmDialog;
     window.enrolmentStudentsLogic = logic;
     window.enrolmentCalendar = calendar;
     window.enrolmentDatePicker = datePicker;
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-  <link rel="stylesheet" href="controls.css?v=1">
+  <link rel="stylesheet" href="controls.css?v=2">
   <style>
     [x-cloak] { display: none !important; }
 
@@ -157,7 +159,7 @@
   <main class="max-w-[1180px] mx-auto w-full px-4 pb-16 -mt-10 space-y-5">
 
     <div x-show="loadError" class="panel !py-4 bg-rose-50 border-rose-200 text-rose-800 text-sm" x-text="loadError"></div>
-    <div x-show="loading" class="panel text-center text-sm text-neutral-500">Loading…</div>
+    <div x-show="loading" class="panel text-center text-sm text-neutral-500 flex items-center justify-center gap-2"><span class="spinner" aria-hidden="true"></span>Loading…</div>
 
     <template x-if="!loading && !scriptStale">
       <div class="space-y-5">
@@ -370,6 +372,19 @@
     </template>
   </main>
 
+  <!-- The portal's own confirm box (confirm-dialog.js, vouchers#178). -->
+  <div class="confirm-backdrop" x-show="confirmBox" x-cloak x-transition.opacity
+       @keydown.escape.window="answerConfirm(false)" @click.self="answerConfirm(false)">
+    <div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">
+      <p id="confirm-text" class="confirm-text" x-text="confirmBox?.text"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-quiet" @click="answerConfirm(false)">Cancel</button>
+        <button type="button" class="btn btn-primary" x-ref="confirmOk" @click="answerConfirm(true)"
+                x-effect="confirmBox && $nextTick(() => $refs.confirmOk.focus())" x-text="confirmBox?.okLabel"></button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const IS_LOCAL = ['localhost', '127.0.0.1'].includes(window.location.hostname);
     const WORKER = IS_LOCAL ? 'https://uj-payments.urbanjungle.workers.dev' : '/api/payments';
@@ -384,6 +399,7 @@
 
     function enrolmentStudents() {
       return {
+        ...window.enrolmentConfirmDialog?.confirmDialogState(),
         loading: true,
         loadError: '',
         scriptStale: false,
@@ -435,6 +451,7 @@
             ...REQUIRED_LOGIC.filter((k) => typeof logic?.[k] !== 'function'),
             ...REQUIRED_CALENDAR.filter((k) => typeof cal?.[k] !== 'function'),
             ...(typeof window.enrolmentDatePicker?.datePickerState === 'function' ? [] : ['datePickerState']),
+            ...(typeof window.enrolmentConfirmDialog?.confirmDialogState === 'function' ? [] : ['confirmDialogState']),
           ];
           if (missing.length) {
             this.scriptStale = true;
@@ -553,7 +570,7 @@
         },
 
         async removeStudent(s) {
-          if (!window.confirm(`Remove ${s.full_name} from the current-student list?`)) return;
+          if (!(await this.askConfirm(`Remove ${s.full_name} from the current-student list?`, 'Remove'))) return;
           this.rowBusy = true;
           try {
             await this.api(`${this.termPath()}/${encodeURIComponent(s.id)}`, { method: 'DELETE' });

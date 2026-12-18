@@ -70,10 +70,24 @@ const ENROLMENT_BADGES = {
 const ORDER_BADGES = {
   held: { label: 'Hold — not paid yet', tone: 'info' },
   paid: { label: 'Paid', tone: 'ok' },
-  expired: { label: 'Hold expired', tone: 'muted' },
-  released: { label: 'Hold refused', tone: 'muted' },
+  // Both are checkouts that never became a payment (vouchers#178): expired =
+  // the parent left Stripe Checkout; released = the places could not be held.
+  expired: { label: 'Unfinished — not paid', tone: 'muted' },
+  released: { label: 'Unfinished — places not held', tone: 'muted' },
   refunded: { label: 'Refunded', tone: 'error' },
 };
+
+/**
+ * The families to show, and the unfinished checkouts (expired or released —
+ * never paid) folded behind one "N unfinished checkouts" toggle (vouchers#178).
+ * A search hides nothing: staff looking for one family must find it.
+ */
+export function splitOrders(orders, { query = '' } = {}) {
+  const list = orders ?? [];
+  if (String(query ?? '').trim()) return { shown: list, unfinished: [] };
+  const unfinished = (o) => o.status === 'expired' || o.status === 'released';
+  return { shown: list.filter((o) => !unfinished(o)), unfinished: list.filter(unfinished) };
+}
 
 export const enrolmentBadge = (status) => ENROLMENT_BADGES[status] ?? { label: String(status), tone: 'muted' };
 export const orderBadge = (status) => ORDER_BADGES[status] ?? { label: String(status), tone: 'muted' };
