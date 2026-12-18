@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import {
-  blankForm,
   termToForm,
   formToPayload,
   addCard,
@@ -11,8 +10,8 @@ import {
 } from '../settings-logic.js';
 
 // ADD-ONS (vouchers#172): an optional second weekly session on a one-day
-// option. The term has one "another day of the same class" price for every
-// one-day option; an option may also list named add-ons, each pointing at a
+// option. Besides its own "another day of the same class" price (vouchers#183,
+// test/second-day.test.js), an option may list named add-ons, each pointing at a
 // Clubworx class and weekdays with its own price, invitation-only toggle and
 // non-refundable fee — Team Development on Stone Monkeys, on the Friday Punks session.
 
@@ -37,34 +36,25 @@ const TERM = {
   id: 't1', name: 'Term 2 2027', term_starts_on: '2027-05-28', term_ends_on: '2027-08-06',
   priority_opens_at: '2027-05-12T08:00', public_opens_at: '2027-05-19T08:00', enrolment_closes_at: '2027-06-09T21:00',
   hold_minutes: 30, waiver_url: 'https://urbanjungleirc.com/waiver', plan_one: null, plan_two: null,
-  another_day_price_cents: 10000,
   classes: [{
     id: 'o1', class_name: 'Stone Monkeys', display_name: 'Stone Monkeys', term_price_cents: 39500, two_session: false,
+    another_day_price_cents: 10000,
     pairs: [], addons: [{ ...TEAM_DEV }],
   }],
 };
 
 describe('add-ons on the form', () => {
-  test('the term-wide "another day" price and an option\'s named add-ons survive the round trip, ids kept', () => {
+  test('an option\'s named add-ons survive the round trip, ids kept', () => {
     const form = termToForm(TERM);
-    expect(form.another_day_price).toBe('100.00');
     expect(form.classes[0].addons).toEqual([{
       id: 'a1', key: 'a1', display_name: 'Team Development', class_name: PUNKS, weekdays: ['Friday'],
       price: '180.00', invitation_only: true, fee: '50.00',
     }]);
     const { payload, errors } = formToPayload(form);
     expect(errors).toEqual([]);
-    expect(payload.another_day_price_cents).toBe(10000);
     expect(payload.classes[0].addons).toEqual([TEAM_DEV]);
     expect(payload.classes[0]).not.toHaveProperty('second_session_price_cents');
     expect(payload.classes[0]).not.toHaveProperty('second_session_classes');
-  });
-
-  test('no "another day" price is sent as none; a new term starts without one', () => {
-    expect(blankForm().another_day_price).toBe('');
-    const form = termToForm({ ...TERM, another_day_price_cents: null });
-    expect(form.another_day_price).toBe('');
-    expect(formToPayload(form).payload.another_day_price_cents).toBeNull();
   });
 
   test('a new option has no add-ons; a new add-on starts blank with the $50 fee', () => {
@@ -90,8 +80,8 @@ describe('add-ons on the form', () => {
       change(form);
       return formToPayload(form).errors;
     };
-    expect(errorsFor({ class_name: PUNKS, weekdays: ['Friday'], price: '100' }, (f) => { f.another_day_price = 'a lot'; }))
-      .toEqual(['The "another day" price is not an amount in dollars.', 'Stone Monkeys: give each add-on a name.']);
+    expect(errorsFor({ class_name: PUNKS, weekdays: ['Friday'], price: '100' }))
+      .toEqual(['Stone Monkeys: give each add-on a name.']);
     expect(errorsFor({ display_name: 'Extra', weekdays: ['Friday'], price: '100' }))
       .toEqual(['Stone Monkeys: Extra — choose the Clubworx class it books.']);
     expect(errorsFor({ display_name: 'Extra two', class_name: PUNKS, price: '100' }))

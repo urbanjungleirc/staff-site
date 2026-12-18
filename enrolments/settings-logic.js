@@ -135,8 +135,6 @@ export function blankForm() {
     plan_one_id: '',
     plan_two_id: '',
     plans_start_on: '',
-    // The term-wide "another day of the same class" add-on price (vouchers#172); '' = not offered.
-    another_day_price: '',
     classes: [],
   };
 }
@@ -156,6 +154,9 @@ const classToForm = (c) => ({
   location_name: c.location_name ?? null,
   term_price: centsToDollars(c.term_price_cents),
   two_session: c.two_session === true,
+  // "Allow a second day" and its price (vouchers#183): the option's another-day price.
+  allow_second_day: c.another_day_price_cents !== null && c.another_day_price_cents !== undefined,
+  second_day_price: centsToDollars(c.another_day_price_cents),
   // A two-day option's pairs (vouchers#171), each with its saved id.
   pairs: (c.pairs ?? []).map((p) => ({
     id: p.id ?? null, key: p.id ?? nextPairKey(), main: p.main ? { ...p.main } : null, partner: p.partner ? { ...p.partner } : null,
@@ -191,7 +192,6 @@ export function termToForm(term) {
     plan_one_id: term.plan_one?.id ?? '',
     plan_two_id: term.plan_two?.id ?? '',
     plans_start_on: term.plans_start_on ?? '',
-    another_day_price: centsToDollars(term.another_day_price_cents),
     classes: inOptionOrder(term.classes).map(classToForm),
   };
 }
@@ -208,14 +208,13 @@ const inOptionOrder = (classes) => (classes ?? [])
 
 /**
  * "New term" started from another term (vouchers#176): the Worker's copy
- * (terms/:id/copy — options, pairs, add-ons, another-day price, no ids) → a
+ * (terms/:id/copy — options with their second-day prices, pairs, add-ons, no ids) → a
  * new term's form. Dates, windows and plans stay blank; every option, pair and
  * add-on gets a fresh key and no id, so the save creates them anew.
  */
 export function copyToForm(copy) {
   return {
     ...blankForm(),
-    another_day_price: centsToDollars(copy?.another_day_price_cents),
     classes: inOptionOrder(copy?.classes).map((c) => {
       const option = classToForm({ ...c, id: null });
       newOptionSeq += 1;
@@ -264,13 +263,6 @@ export function formToPayload(form) {
     errors.push('Add the waiver link — families new to Urban Jungle are sent it to sign the waiver.');
   }
 
-  // The term-wide "another day" price (vouchers#172): blank = not offered.
-  let anotherDay = null;
-  if (String(form.another_day_price ?? '').trim() !== '') {
-    anotherDay = dollarsToCents(form.another_day_price);
-    if (anotherDay === null) errors.push('The "another day" price is not an amount in dollars.');
-  }
-
   const classes = form.classes.map((c, position) => {
     const displayName = String(c.display_name ?? '').trim() || c.class_name;
     const label = displayName || 'A new option';
@@ -290,6 +282,12 @@ export function formToPayload(form) {
     if (fee === null) errors.push(`${label}: the non-refundable fee is not an amount in dollars.`);
     const textOrNull = (v) => (String(v ?? '').trim() === '' ? null : String(v).trim());
     const addons = c.two_session ? [] : addonsToPayload(label, c.addons ?? [], errors);
+    // The second-day price (vouchers#183): only a one-day card with the tick sends one.
+    let anotherDay = null;
+    if (!c.two_session && c.allow_second_day === true) {
+      anotherDay = dollarsToCents(c.second_day_price);
+      if (anotherDay === null) errors.push(`${label}: enter the second-day price in dollars.`);
+    }
     return {
       ...(c.id ? { id: c.id } : {}),
       display_name: displayName,
@@ -302,6 +300,7 @@ export function formToPayload(form) {
       location_name: c.location_name ?? null,
       term_price_cents: price,
       two_session: c.two_session === true,
+      another_day_price_cents: anotherDay,
       pairs: pairs.map((p) => ({ ...(p.id ? { id: p.id } : {}), main: { ...p.main }, partner: { ...p.partner } })),
       addons,
     };
@@ -337,7 +336,6 @@ export function formToPayload(form) {
       plan_one_id: blankToNull(form.plan_one_id),
       plan_two_id: blankToNull(form.plan_two_id),
       plans_start_on: blankToNull(form.plans_start_on),
-      another_day_price_cents: anotherDay,
       classes,
     },
   };
@@ -391,6 +389,8 @@ function newOption(className, displayName) {
     location_name: null,
     term_price: '',
     two_session: false,
+    allow_second_day: false,
+    second_day_price: '',
     pairs: [],
     addons: [],
   };
@@ -474,6 +474,21 @@ export const soldAs = (option) => (option?.two_session === true ? 'fixed_pair' :
  */
 export function setSoldAs(option, value) {
   option.two_session = value === 'fixed_pair';
+  return option;
+}
+
+/**
+ * The "Allow a second day" tick (vouchers#183). Ticking it on a card whose
+ * price is blank fills in the first other ticked card's price, so today's one
+ * price is typed once. Unticking keeps the typed price for a later tick.
+ */
+export function setAllowSecondDay(options, option, on) {
+  option.allow_second_day = on === true;
+  if (option.allow_second_day && String(option.second_day_price ?? '').trim() === '') {
+    const other = options.find((o) => o !== option && o.allow_second_day && !o.two_session
+      && dollarsToCents(o.second_day_price) !== null);
+    if (other) option.second_day_price = other.second_day_price;
+  }
   return option;
 }
 

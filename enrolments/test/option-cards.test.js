@@ -30,17 +30,16 @@ const SAVED = {
   plan_one: { id: '41', name: 'Term 1 2027' },
   plan_two: { id: '42', name: 'Term 1 2027 – 2 sessions' },
   plans_start_on: '2027-01-19',
-  another_day_price_cents: 10000,
   classes: [
     {
       id: 'o1', display_name: 'Wombats', ages: '4–7 years', description: 'Climbing games.', sort_order: 0,
       invitation_only: false, non_refundable_fee_cents: 5000, class_name: 'Wombats', location_name: null,
-      term_price_cents: 25000, two_session: false, pairs: [], addons: [],
+      term_price_cents: 25000, two_session: false, another_day_price_cents: 10000, pairs: [], addons: [],
     },
     {
       id: 'o2', display_name: 'Stone Monkeys', ages: '8–12 years', description: null, sort_order: 1,
       invitation_only: false, non_refundable_fee_cents: 5000, class_name: 'Stone Monkeys', location_name: null,
-      term_price_cents: 39500, two_session: false, pairs: [],
+      term_price_cents: 39500, two_session: false, another_day_price_cents: 10000, pairs: [],
       addons: [{
         id: 'a1', display_name: 'Team Development', class_name: SHARED, weekdays: ['Friday'],
         price_cents: 18000, invitation_only: true, non_refundable_fee_cents: 5000,
@@ -49,12 +48,12 @@ const SAVED = {
     {
       id: 'o3', display_name: 'Punks', ages: '12–17 years', description: null, sort_order: 2,
       invitation_only: false, non_refundable_fee_cents: 5000, class_name: SHARED, location_name: null,
-      term_price_cents: 39500, two_session: false, pairs: [], addons: [],
+      term_price_cents: 39500, two_session: false, another_day_price_cents: 9000, pairs: [], addons: [],
     },
     {
       id: 'o4', display_name: 'Team', ages: '12–17 years', description: 'Invitation only.', sort_order: 3,
       invitation_only: true, non_refundable_fee_cents: 7550, class_name: SHARED, location_name: null,
-      term_price_cents: 53000, two_session: true, addons: [],
+      term_price_cents: 53000, two_session: true, another_day_price_cents: null, addons: [],
       pairs: [{ id: 'p1', main: { ...MON }, partner: { ...WED } }],
     },
   ],
@@ -78,7 +77,6 @@ describe('the card form round-trips to the same Worker body', () => {
       plan_one_id: '41',
       plan_two_id: '42',
       plans_start_on: '2027-01-19',
-      another_day_price_cents: 10000,
       classes: SAVED.classes.map(({ addons, pairs, ...o }) => ({
         ...o,
         pairs: pairs.map((p) => ({ ...p })),
