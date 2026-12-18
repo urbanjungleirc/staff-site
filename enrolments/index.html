@@ -1,10 +1,12 @@
 <!--
   Enrolments — every order and enrolment of a term, and what needs doing.
 
-  vouchers#149, spec vouchers#143. Lists each family's order (parent email,
-  amount, status) with its enrolments (child, class, weekly sessions, price,
-  status, waiver and new-contact flags). Search by parent, child, email or
-  class; filter by status; export the current view as CSV. Actions:
+  vouchers#149, spec vouchers#143. A compact table, one row per child
+  (vouchers#186): child, option and day, family email, status, price. Clicking
+  a row opens its actions, the family's order and the family's other children
+  in this view. It opens on Needs attention (Paid when nobody needs it). Search
+  by parent, child, email or class; filter by status (counts are families);
+  export the current view as CSV. Actions, all in the opened row:
     - Retry an enrolment that needs follow-up (the Worker re-runs only the
       failed background steps; it becomes Booked when they work).
     - Mark done (fixed by hand): staff fixed a follow-up in Clubworx
@@ -49,7 +51,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so the global exists before any expression evaluates. -->
   <script type="module">
-    import * as logic from './dashboard-logic.js?v=5';
+    import * as logic from './dashboard-logic.js?v=6';
     import * as confirmDialog from './confirm-dialog.js?v=1';
     window.enrolmentDashboardLogic = logic;
     window.enrolmentConfirmDialog = confirmDialog;
@@ -134,6 +136,18 @@
     }
     .enrolment-table td { padding: 8px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
     .enrolment-table tr:last-child td { border-bottom: 0; }
+
+    /* One row per child (vouchers#186): the row opens its detail underneath. */
+    .child-table > thead th { padding: 10px 12px; }
+    .child-table > tbody > tr.child-row > td { padding: 10px 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+    .child-table > tbody > tr.child-row { cursor: pointer; }
+    .child-table > tbody > tr.child-row:hover > td { background: rgba(139, 28, 35, 0.03); }
+    .child-table > tbody > tr.child-row.open > td { background: rgba(139, 28, 35, 0.05); border-bottom-color: transparent; }
+    .child-table > tbody > tr.child-detail > td { padding: 4px 12px 18px; border-bottom: 1px solid var(--border-soft); background: rgba(139, 28, 35, 0.05); }
+    .row-toggle { font-weight: 600; color: var(--ink-primary); text-align: left; display: inline-flex; align-items: center; gap: 6px; }
+    .row-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; transition: transform 120ms ease; flex-shrink: 0; }
+    .row-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+    .detail-card { background: #fff; border: 1px solid var(--border-soft); border-radius: 12px; padding: 12px 14px; }
 
     /* Combobox — the portal's dropdown (vouchers/index.html). No native <select>. */
 
@@ -253,13 +267,41 @@
           </div>
         </section>
 
-        <!-- ── Families ───────────────────────────────────────────── -->
+        <!-- ── Children: one row each (vouchers#186) ────────────────── -->
         <template x-if="term">
           <div class="space-y-4">
             <p x-show="!busy && !orders.length" class="panel text-sm text-neutral-500">Nobody matches this view.</p>
 
-            <template x-for="o in visibleOrders()" :key="o.id">
-              <section class="panel !py-5">
+            <section class="panel !p-0 overflow-hidden" x-show="rows().length">
+              <div class="overflow-x-auto">
+                <table class="enrolment-table child-table">
+                  <thead><tr><th>Child</th><th>Option and day</th><th>Family email</th><th>Status</th><th class="!text-right">Price</th></tr></thead>
+                  <template x-for="r in rows()" :key="r.key">
+                    <tbody>
+                      <tr class="child-row" :class="openRow === r.key && 'open'" @click="toggleRow(r)">
+                        <td>
+                          <button type="button" class="row-toggle" :aria-expanded="(openRow === r.key).toString()">
+                            <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+                            <span x-text="r.child_name"></span>
+                          </button>
+                          <div class="flex flex-wrap gap-1 mt-1" x-show="r.waiver_outstanding || r.needs_review || r.invitation_acknowledged || r.order.confirmation_failed">
+                            <span x-show="r.order.confirmation_failed" class="chip !border-rose-200 !text-rose-800 !bg-rose-50">confirmation not sent</span>
+                            <span x-show="r.waiver_outstanding" class="chip !border-sky-200 !text-sky-800 !bg-sky-50">waiver outstanding</span>
+                            <span x-show="r.needs_review" class="chip !border-amber-300 !text-amber-800 !bg-amber-50">new contact to check</span>
+                            <span x-show="r.invitation_acknowledged" class="chip">invitation only</span>
+                          </div>
+                        </td>
+                        <td class="text-neutral-700" x-text="r.option"></td>
+                        <td class="text-neutral-700 whitespace-nowrap" x-text="r.email"></td>
+                        <td><span class="chip" :class="chipTone(enrolmentBadge(r).tone)" x-text="enrolmentBadge(r).label"></span></td>
+                        <td class="text-right whitespace-nowrap" x-text="money(r.price_cents)"></td>
+                      </tr>
+                      <tr class="child-detail" x-show="openRow === r.key">
+                        <td colspan="5">
+                          <div class="space-y-3" x-data="{ get o() { return r.order; } }">
+
+              <!-- The family's order: its email, status and the whole-order actions. -->
+              <div class="detail-card">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div class="flex flex-wrap items-center gap-2">
@@ -340,26 +382,21 @@
                     </button>
                   </div>
                 </div>
+              </div>
 
-                <ul class="mt-3 space-y-1.5" x-show="notes(o).length">
-                  <template x-for="(n, i) in notes(o)" :key="o.id + '-note-' + i">
-                    <li class="text-sm px-3 py-2 rounded-lg" :class="panelTone(n.tone)" x-text="n.text"></li>
-                  </template>
-                </ul>
+              <ul class="space-y-1.5" x-show="rowNotes(r).length">
+                <template x-for="(n, i) in rowNotes(r)" :key="r.key + '-note-' + i">
+                  <li class="text-sm px-3 py-2 rounded-lg" :class="panelTone(n.tone)" x-text="n.text"></li>
+                </template>
+              </ul>
 
-                <div class="mt-3 overflow-x-auto">
+              <!-- This child's lines: its option and any second day or add-on, each with its actions. -->
+              <div class="detail-card overflow-x-auto">
                   <table class="enrolment-table">
-                    <thead><tr><th>Child</th><th>Class</th><th>Sessions</th><th>Price</th><th>Status</th><th></th></tr></thead>
+                    <thead><tr><th>Option</th><th>Sessions</th><th>Price</th><th>Status</th><th></th></tr></thead>
                     <tbody>
-                      <template x-for="e in o.enrolments" :key="e.id">
+                      <template x-for="e in r.lines" :key="e.id">
                         <tr>
-                          <td>
-                            <span class="font-medium" x-text="e.child_name"></span>
-                            <div class="flex flex-wrap gap-1 mt-1">
-                              <span x-show="e.waiver_outstanding" class="chip !border-sky-200 !text-sky-800 !bg-sky-50">waiver outstanding</span>
-                              <span x-show="e.needs_review" class="chip !border-amber-300 !text-amber-800 !bg-amber-50">new contact to check</span>
-                            </div>
-                          </td>
                           <td>
                             <span x-text="e.class_name"></span>
                             <span x-show="e.kind === 'second'" class="text-xs text-neutral-500">(second session)</span>
@@ -386,9 +423,31 @@
                       </template>
                     </tbody>
                   </table>
-                </div>
-              </section>
-            </template>
+              </div>
+
+              <!-- The family's other children in this view: click one to open its row. -->
+              <div class="detail-card" x-show="r.others.length">
+                <span class="field-label">Other children in this family</span>
+                <ul class="space-y-1">
+                  <template x-for="c in r.others" :key="c.key">
+                    <li class="flex flex-wrap items-center gap-2 text-sm">
+                      <button type="button" class="font-semibold text-uj hover:underline" @click="openRow = c.key" x-text="c.child_name"></button>
+                      <span class="text-neutral-600" x-text="c.option"></span>
+                      <span class="chip" :class="chipTone(enrolmentBadge(c).tone)" x-text="enrolmentBadge(c).label"></span>
+                    </li>
+                  </template>
+                </ul>
+                <p class="section-note" x-show="status !== 'all'">Only children in this view are listed. Choose All to see the whole family.</p>
+              </div>
+
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </template>
+                </table>
+              </div>
+            </section>
 
             <!-- Unfinished checkouts, folded away (vouchers#178). -->
             <button type="button" class="btn btn-quiet w-full" x-show="splitOrders().unfinished.length"
@@ -441,7 +500,8 @@
       'attentionNotes', 'canRetry', 'canResendConfirmation', 'csvFilename', 'retryResultText', 'reviewReasonText',
       'canMarkDone', 'doneConfirmText', 'doneResultText',
       'canRefund', 'refundAmountCents', 'refundCheck', 'refundResultText', 'clubworxWithdrawLines',
-      'canRefundLine', 'lineRefundSummary', 'lineRefundCheck', 'lineRefundResultText', 'splitOrders'];
+      'canRefundLine', 'lineRefundSummary', 'lineRefundCheck', 'lineRefundResultText', 'splitOrders',
+      'openingStatus', 'childRows'];
 
     function enrolmentDashboard() {
       return {
@@ -453,10 +513,12 @@
         terms: [],
         term: null,
         filters: [],
-        status: 'all',
+        status: 'needs_follow_up',
         query: '',
         orders: [],
         showUnfinished: false,
+        // The opened child row's key (vouchers#186); one at a time.
+        openRow: null,
         counts: {},
         busy: false,
         actionBusy: false,
@@ -519,15 +581,29 @@
         },
 
         // ── List ──────────────────────────────────────────────────────
+        // A term opens on Needs attention; when nobody needs it, on Paid (vouchers#186).
         async openTerm(t) {
+          const logic = window.enrolmentDashboardLogic;
           this.term = t;
           this.message = '';
+          this.openRow = null;
+          this.status = logic.DEFAULT_STATUS;
           await this.reload();
+          const opening = logic.openingStatus(this.counts);
+          if (this.term?.id === t.id && this.status === logic.DEFAULT_STATUS && opening !== this.status) {
+            this.status = opening;
+            await this.reload();
+          }
         },
 
         setStatus(key) {
           this.status = key;
+          this.openRow = null;
           this.reload();
+        },
+
+        toggleRow(r) {
+          this.openRow = this.openRow === r.key ? null : r.key;
         },
 
         view() {
@@ -697,12 +773,14 @@
           const { shown, unfinished } = this.splitOrders();
           return this.showUnfinished ? [...shown, ...unfinished] : shown;
         },
+        rows() { return window.enrolmentDashboardLogic.childRows(this.visibleOrders()); },
         unfinishedLabel() {
           const n = this.splitOrders().unfinished.length;
           return `${n} unfinished checkout${n === 1 ? '' : 's'}`;
         },
         enrolmentBadge(e) { return window.enrolmentDashboardLogic.enrolmentBadge(e.status); },
-        notes(o) { return window.enrolmentDashboardLogic.attentionNotes(o); },
+        // The family's order-level note and this child's own; the other children's notes are on their rows.
+        rowNotes(r) { return window.enrolmentDashboardLogic.attentionNotes({ ...r.order, enrolments: r.lines }); },
         chipTone(tone) { return TONE_CLASSES.chip[tone] ?? ''; },
         panelTone(tone) { return TONE_CLASSES.panel[tone] ?? ''; },
         canRetry(e) { return window.enrolmentDashboardLogic.canRetry(e); },

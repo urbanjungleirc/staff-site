@@ -3,17 +3,25 @@
 // tell staff what needs doing. The Worker filters, searches and re-checks
 // everything; nothing here decides who may do what.
 
+// The page opens on Needs attention, then Paid (vouchers#186). "Needs attention"
+// is the Worker's needs_follow_up view: a follow-up or a failed parent
+// confirmation — both staff work. The enrolment badge keeps "Needs follow-up".
 export const FILTERS = [
-  { key: 'all', label: 'All' },
-  { key: 'needs_follow_up', label: 'Needs follow-up' },
+  { key: 'needs_follow_up', label: 'Needs attention' },
+  { key: 'paid', label: 'Paid' },
   { key: 'needs_review', label: 'New contact to check' },
   { key: 'waiver_outstanding', label: 'Waiver outstanding' },
   { key: 'held', label: 'Held' },
-  { key: 'paid', label: 'Paid' },
-  { key: 'refunded', label: 'Refunded' },
   // Children whose parent acknowledged an invitation-only option or add-on (vouchers#182).
   { key: 'invitation', label: 'Invitation only' },
+  { key: 'refunded', label: 'Refunded' },
+  { key: 'all', label: 'All' },
 ];
+
+export const DEFAULT_STATUS = 'needs_follow_up';
+
+/** The chip a term opens on: Needs attention while any family needs it, else Paid. */
+export const openingStatus = (counts) => (Number(counts?.needs_follow_up) > 0 ? DEFAULT_STATUS : 'paid');
 
 const BASE = '/v1/staff/enrolments';
 
@@ -89,6 +97,58 @@ export function splitOrders(orders, { query = '' } = {}) {
   if (String(query ?? '').trim()) return { shown: list, unfinished: [] };
   const unfinished = (o) => o.status === 'expired' || o.status === 'released';
   return { shown: list.filter((o) => !unfinished(o)), unfinished: list.filter(unfinished) };
+}
+
+// ── One row per child (vouchers#186) ─────────────────────────────────────
+// Built from the list response: a child's lines (its option and any second day
+// or add-on) in one family's order make one row. The Worker lists only the lines
+// in the current view, so the other children are those in this view too.
+
+// Most urgent first: a child's row shows the first of these its lines have.
+const URGENCY = ['needs_follow_up', 'held', 'paid', 'fulfilled', 'refunded', 'released'];
+const urgency = (status) => {
+  const i = URGENCY.indexOf(status);
+  return i === -1 ? URGENCY.length : i;
+};
+
+const lineText = (e) => {
+  const days = sessionsText(e.sessions);
+  return days ? `${e.class_name} · ${days}` : e.class_name;
+};
+
+/** The view's orders → one row per child, each with its lines, family and other children. */
+export function childRows(orders) {
+  const rows = [];
+  for (const order of orders ?? []) {
+    const byChild = new Map();
+    for (const e of order.enrolments ?? []) {
+      const key = `${order.id}:${Number.isInteger(e.child_index) ? e.child_index : e.child_name}`;
+      if (!byChild.has(key)) byChild.set(key, []);
+      byChild.get(key).push(e);
+    }
+    const family = [...byChild].map(([key, lines]) => {
+      lines.sort((a, b) => (a.kind === 'primary' ? 0 : 1) - (b.kind === 'primary' ? 0 : 1));
+      return {
+        key,
+        order,
+        email: order.email,
+        child_name: lines[0].child_name,
+        lines,
+        option: lines.map(lineText).join(' + '),
+        status: lines.map((e) => e.status).sort((a, b) => urgency(a) - urgency(b))[0],
+        price_cents: lines.reduce((sum, e) => sum + Number(e.price_cents || 0), 0),
+        waiver_outstanding: lines.some((e) => e.waiver_outstanding === true),
+        needs_review: lines.some((e) => e.needs_review === true),
+        invitation_acknowledged: lines.some((e) => e.invitation_acknowledged === true),
+      };
+    });
+    for (const row of family) {
+      row.others = family.filter((r) => r !== row)
+        .map((r) => ({ key: r.key, child_name: r.child_name, option: r.option, status: r.status }));
+      rows.push(row);
+    }
+  }
+  return rows;
 }
 
 export const enrolmentBadge = (status) => ENROLMENT_BADGES[status] ?? { label: String(status), tone: 'muted' };
