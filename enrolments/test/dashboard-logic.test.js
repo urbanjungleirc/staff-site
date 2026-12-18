@@ -25,6 +25,7 @@ import {
   DEFAULT_STATUS,
   openingStatus,
   childRows,
+  rowNotes,
 } from '../dashboard-logic.js';
 
 // The enrolments dashboard (enrolments/index.html) shows the Worker's view of a
@@ -187,6 +188,23 @@ describe('attentionNotes', () => {
 
   test('nothing to do', () => {
     expect(attentionNotes(order({ enrolments: [{ child_name: 'A', class_name: 'B', status: 'fulfilled' }] }))).toEqual([]);
+  });
+});
+
+describe('rowNotes — one child row\'s notes (vouchers#186)', () => {
+  test('the family\'s failed confirmation, then only this child\'s lines', () => {
+    const order = {
+      status: 'paid', confirmation_failed: true, last_error: 'confirmation email failed: provider down',
+      enrolments: [
+        { child_index: 0, child_name: 'Ava Smith', class_name: 'Wombats', status: 'fulfilled', waiver_outstanding: true },
+        { child_index: 1, child_name: 'Ben Smith', class_name: 'Team', status: 'fulfilled', waiver_outstanding: true },
+      ],
+    };
+    const row = { order, lines: [order.enrolments[1]] };
+    expect(rowNotes(row)).toEqual([
+      { tone: 'error', text: 'The parent\'s confirmation email was not sent (confirmation email failed: provider down). Resend it.' },
+      { tone: 'info', text: 'Ben Smith still owes a waiver.' },
+    ]);
   });
 });
 
@@ -411,7 +429,7 @@ describe('childRows — one row per child (vouchers#186)', () => {
 
   test('the family\'s other children are attached, without the child itself', () => {
     const [ava, ben, cy] = childRows([smith, jones]);
-    expect(ava.others).toEqual([{ key: 'o1:1', child_name: 'Ben Smith', option: 'Wombats · Sat 9:00 am', status: 'needs_follow_up' }]);
+    expect(ava.others).toEqual([{ key: 'o1:1', child_name: 'Ben Smith', option: 'Wombats · Sat 9:00 am', status: 'needs_follow_up', in_view: true }]);
     expect(ben.others.map((o) => o.child_name)).toEqual(['Ava Smith']);
     expect(cy.others).toEqual([]);
   });
@@ -425,6 +443,26 @@ describe('childRows — one row per child (vouchers#186)', () => {
     const [cy] = childRows([invited]);
     expect(cy.invitation_acknowledged).toBe(true);
     expect(cy.needs_review).toBe(true);
+  });
+
+  test('the other children come from the whole family the Worker sends, not only this view (vouchers#179)', () => {
+    // Under Needs attention only Ben's line is listed; Ava (booked) and Cleo (held) are not.
+    const view = {
+      ...smith,
+      enrolments: [smith.enrolments[1]],
+      family: [
+        { child_index: 0, child_name: 'Ava Smith', kind: 'primary', class_name: 'Stone Monkeys', sessions: [tue], status: 'fulfilled' },
+        { child_index: 1, child_name: 'Ben Smith', kind: 'primary', class_name: 'Wombats', sessions: [sat], status: 'needs_follow_up' },
+        { child_index: 0, child_name: 'Ava Smith', kind: 'second', class_name: 'Team Development', sessions: [fri], status: 'fulfilled' },
+        { child_index: 2, child_name: 'Cleo Smith', kind: 'primary', class_name: 'Punks', sessions: [sat], status: 'held' },
+      ],
+    };
+    const rows = childRows([view]);
+    expect(rows.map((r) => r.child_name)).toEqual(['Ben Smith']);
+    expect(rows[0].others).toEqual([
+      { key: 'o1:0', child_name: 'Ava Smith', option: 'Stone Monkeys · Tue 4:00 pm + Team Development · Fri 5:00 pm', status: 'fulfilled', in_view: false },
+      { key: 'o1:2', child_name: 'Cleo Smith', option: 'Punks · Sat 9:00 am', status: 'held', in_view: false },
+    ]);
   });
 
   test('a line without a child index groups by name; no orders, no rows', () => {

@@ -399,7 +399,8 @@ enrolments/              - term-class enrolments, staff side (spec vouchers#143)
                           test runner: enrolments/package.json (vitest).
 enrolments/dashboard-logic.js - the dashboard's decisions, pure and unit tested:
                           the child rows (childRows: orders -> one row per child
-                          with its lines and the family's other children), the
+                          with its lines and the family's other children, all
+                          of them from the order's unfiltered `family`), the
                           opening chip, badges and their tone, attention notes, which actions
                           show (Retry / Mark done only on needs_follow_up, refund
                           only for can_refund + a paid order), the typed refund

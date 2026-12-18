@@ -51,7 +51,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so the global exists before any expression evaluates. -->
   <script type="module">
-    import * as logic from './dashboard-logic.js?v=6';
+    import * as logic from './dashboard-logic.js?v=7';
     import * as confirmDialog from './confirm-dialog.js?v=1';
     window.enrolmentDashboardLogic = logic;
     window.enrolmentConfirmDialog = confirmDialog;
@@ -425,19 +425,19 @@
                   </table>
               </div>
 
-              <!-- The family's other children in this view: click one to open its row. -->
+              <!-- The family's other children, whatever the view: click one to open its row
+                   (one outside this view switches to All first). -->
               <div class="detail-card" x-show="r.others.length">
                 <span class="field-label">Other children in this family</span>
                 <ul class="space-y-1">
                   <template x-for="c in r.others" :key="c.key">
                     <li class="flex flex-wrap items-center gap-2 text-sm">
-                      <button type="button" class="font-semibold text-uj hover:underline" @click="openRow = c.key" x-text="c.child_name"></button>
+                      <button type="button" class="font-semibold text-uj hover:underline" @click="openChild(c)" x-text="c.child_name"></button>
                       <span class="text-neutral-600" x-text="c.option"></span>
                       <span class="chip" :class="chipTone(enrolmentBadge(c).tone)" x-text="enrolmentBadge(c).label"></span>
                     </li>
                   </template>
                 </ul>
-                <p class="section-note" x-show="status !== 'all'">Only children in this view are listed. Choose All to see the whole family.</p>
               </div>
 
                           </div>
@@ -497,7 +497,7 @@
     };
 
     const REQUIRED_LOGIC = ['listPath', 'money', 'sessionsText', 'perthDateTime', 'enrolmentBadge', 'orderBadge',
-      'attentionNotes', 'canRetry', 'canResendConfirmation', 'csvFilename', 'retryResultText', 'reviewReasonText',
+      'rowNotes', 'canRetry', 'canResendConfirmation', 'csvFilename', 'retryResultText', 'reviewReasonText',
       'canMarkDone', 'doneConfirmText', 'doneResultText',
       'canRefund', 'refundAmountCents', 'refundCheck', 'refundResultText', 'clubworxWithdrawLines',
       'canRefundLine', 'lineRefundSummary', 'lineRefundCheck', 'lineRefundResultText', 'splitOrders',
@@ -604,6 +604,17 @@
 
         toggleRow(r) {
           this.openRow = this.openRow === r.key ? null : r.key;
+        },
+
+        // Another child of the family (vouchers#179): one outside this view or
+        // search opens under All with the search cleared.
+        async openChild(c) {
+          if (!c.in_view) {
+            this.status = 'all';
+            this.query = '';
+            await this.reload();
+          }
+          this.openRow = c.key;
         },
 
         view() {
@@ -780,7 +791,7 @@
         },
         enrolmentBadge(e) { return window.enrolmentDashboardLogic.enrolmentBadge(e.status); },
         // The family's order-level note and this child's own; the other children's notes are on their rows.
-        rowNotes(r) { return window.enrolmentDashboardLogic.attentionNotes({ ...r.order, enrolments: r.lines }); },
+        rowNotes(r) { return window.enrolmentDashboardLogic.rowNotes(r); },
         chipTone(tone) { return TONE_CLASSES.chip[tone] ?? ''; },
         panelTone(tone) { return TONE_CLASSES.panel[tone] ?? ''; },
         canRetry(e) { return window.enrolmentDashboardLogic.canRetry(e); },
