@@ -919,16 +919,20 @@ Checkout.
 ### Priority window / public window
 
 The two opening times of a term. In the **priority window** only children on the
-current-student list can enrol, matched on name **and** parent email, using the
+priority list can enrol, matched on name **and** parent email, using the
 contact key from that list. From the **public window** anyone can enrol: each
 child's Clubworx contact is found by name + email, or created. Enrolment then
 closes at the term's close time.
 
-### Current-student list
+### Priority list
 
 Per term, the children eligible in the priority window (`enrolment_students`):
 imported from the current term's Clubworx class bookings, plus rows staff add by
-hand. A manual row is never overwritten by a re-import.
+hand. A manual row is never overwritten by a re-import. Staff and parents both
+see it by this name (vouchers#181); the table, routes and modules keep the
+`students` name.
+*Avoid*: "current student" / "current-student list" — the list is about who may
+enrol early, not who is enrolled now.
 
 ### Needs follow-up
 
