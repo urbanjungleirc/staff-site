@@ -919,16 +919,20 @@ Checkout.
 ### Priority window / public window
 
 The two opening times of a term. In the **priority window** only children on the
-current-student list can enrol, matched on name **and** parent email, using the
+priority list can enrol, matched on name **and** parent email, using the
 contact key from that list. From the **public window** anyone can enrol: each
 child's Clubworx contact is found by name + email, or created. Enrolment then
 closes at the term's close time.
 
-### Current-student list
+### Priority list
 
 Per term, the children eligible in the priority window (`enrolment_students`):
 imported from the current term's Clubworx class bookings, plus rows staff add by
-hand. A manual row is never overwritten by a re-import.
+hand. A manual row is never overwritten by a re-import. Staff and parents both
+see it by this name (vouchers#181); the table, routes and modules keep the
+`students` name.
+*Avoid*: "current student" / "current-student list" — the list is about who may
+enrol early, not who is enrolled now.
 
 ### Needs follow-up
 
@@ -936,6 +940,15 @@ A paid enrolment whose background work (membership, remaining dates) could not
 finish. Frontdesk gets one email with numbered steps. Staff either **Retry** (the
 Worker tries the original dates again — only if nothing was changed by hand) or
 **Mark done (fixed by hand)** (closes it; no Clubworx call).
+
+### Needs attention
+
+The dashboard chip the page opens on (vouchers#186): every family with staff
+work to do — an enrolment that **needs follow-up**, or a paid order whose
+parent confirmation email failed (resend it). The Worker's filter key stays
+`needs_follow_up`; an enrolment's own badge still reads "Needs follow-up".
+
+*Avoid*: "Needs follow-up" for the chip — it is wider than follow-ups.
 
 ### Needs review
 
@@ -970,6 +983,36 @@ at no extra price.
 
 *Avoid*: "second session" for it — a second session is the optional, separately
 priced add-on of a one-session class.
+
+### Sold as
+
+How an option's card is sold (vouchers#179): **One day a week** (the parent
+picks one session group; a second day or special add-on may go with it) or
+**Fixed pair of days** (the parent picks one of the card's pairs; both days are
+booked, for the term price). Stored as the option's `two_session`.
+
+### Second day
+
+"Another day of the same class": any other session of a one-day card's own
+class, the same weekday included, at that card's **second-day price**
+(vouchers#183, ADR 0020). Offered only when staff tick **Allow a second day** on
+the card; parents see "Add a second day? +$100". Full definition (as part of
+*Add-on*): vouchers `docs/GLOSSARY.md`.
+
+### Special add-on
+
+A one-day card's named add-on (vouchers#172, #185): at most one per card, an
+optional second weekly session on its own Clubworx class and weekday(s), with
+its own price, invitation-only toggle and (under Advanced) fee override — Team
+Development on Stone Monkeys. The Worker calls it a **named add-on**.
+
+*Avoid*: "add-on" alone for it — the second day is an add-on too.
+
+### Shares places with
+
+The staff-only note on a card whose Clubworx class another card in the term
+also uses (vouchers#180): places are counted per Clubworx session, so the two
+cards fill the same sessions (Punks and Team). Never shown to parents.
 
 ### Mid-term enrolment online
 

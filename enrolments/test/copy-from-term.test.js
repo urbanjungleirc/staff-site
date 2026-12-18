@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { blankForm, copyToForm, copyProblems, formToPayload, optionKey } from '../settings-logic.js';
 
 // COPY FROM TERM (vouchers#176): "New term" starts from the latest term's
-// options, pairs, add-ons and another-day price (the Worker's terms/:id/copy,
+// options (with their second-day prices), pairs and add-ons (the Worker's terms/:id/copy,
 // which carries no ids). Dates, windows and plans stay blank. After staff read
 // the new term's sessions from Clubworx, any pair or add-on whose sessions are
 // missing is flagged before saving.
@@ -20,12 +20,11 @@ const TEAM_DEV = {
 // What GET terms/:id/copy answers.
 const COPY = {
   from: { id: 't1', name: 'Term 2 2027' },
-  another_day_price_cents: 10000,
   classes: [
     {
       class_name: 'Stone Monkeys', display_name: 'Stone Monkeys', ages: '8–12 years', description: 'Climbing games',
       sort_order: 2, invitation_only: false, non_refundable_fee_cents: 4000, location_name: null,
-      term_price_cents: 39500, two_session: false, pairs: [], addons: [{ ...TEAM_DEV }],
+      term_price_cents: 39500, two_session: false, another_day_price_cents: 10000, pairs: [], addons: [{ ...TEAM_DEV }],
     },
     {
       class_name: PUNKS, display_name: 'Team', ages: '10–17 years', description: null,
@@ -37,7 +36,7 @@ const COPY = {
 };
 
 describe('the form filled from a copied term', () => {
-  test('options, pairs, add-ons and the another-day price are filled; dates, windows and plans are blank', () => {
+  test('options (with their second-day prices), pairs and add-ons are filled; dates, windows and plans are blank', () => {
     const form = copyToForm(COPY);
     const blank = blankForm();
     expect(form.id).toBeNull();
@@ -45,11 +44,11 @@ describe('the form filled from a copied term', () => {
       'plan_two_id', 'plans_start_on', 'waiver_url', 'confirmation_email_copy', 'hold_minutes', 'mid_term_online']) {
       expect(form[f]).toEqual(blank[f]);
     }
-    expect(form.another_day_price).toBe('100.00');
-    expect(form.classes.map((c) => [c.display_name, c.class_name, c.term_price, c.fee, c.sort_order, c.invitation_only]))
+    expect(form.classes.map((c) => [c.allow_second_day, c.second_day_price])).toEqual([[true, '100.00'], [false, '']]);
+    expect(form.classes.map((c) => [c.display_name, c.class_name, c.term_price, c.fee, c.invitation_only]))
       .toEqual([
-        ['Stone Monkeys', 'Stone Monkeys', '395.00', '40.00', '2', false],
-        ['Team', PUNKS, '530.00', '50.00', '4', true],
+        ['Stone Monkeys', 'Stone Monkeys', '395.00', '40.00', false],
+        ['Team', PUNKS, '530.00', '50.00', true],
       ]);
     expect(form.classes[0]).toMatchObject({ ages: '8–12 years', description: 'Climbing games', two_session: false });
     expect(form.classes[1].pairs.map((p) => [p.main, p.partner])).toEqual([[MON, WED], [TUE, THU]]);
@@ -76,7 +75,7 @@ describe('the form filled from a copied term', () => {
     });
     const { payload, errors } = formToPayload(form);
     expect(errors).toEqual([]);
-    expect(payload.another_day_price_cents).toBe(10000);
+    expect(payload.classes.map((c) => c.another_day_price_cents)).toEqual([10000, null]);
     for (const o of payload.classes) {
       expect(o).not.toHaveProperty('id');
       for (const p of o.pairs ?? []) expect(p).not.toHaveProperty('id');

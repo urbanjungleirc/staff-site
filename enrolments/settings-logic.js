@@ -135,14 +135,34 @@ export function blankForm() {
     plan_one_id: '',
     plan_two_id: '',
     plans_start_on: '',
-    // The term-wide "another day of the same class" add-on price (vouchers#172); '' = not offered.
-    another_day_price: '',
+    // The term's non-refundable fee (vouchers#184), top of the page; cards and add-ons may override it.
+    fee: NON_REFUNDABLE_FEE_DEFAULT,
     classes: [],
   };
 }
 
-/** The non-refundable fee a new option starts with (vouchers#169). */
+/** The non-refundable fee a new term starts with (vouchers#169; the term's since vouchers#184). */
 export const NON_REFUNDABLE_FEE_DEFAULT = '50.00';
+
+/** The term fee a term saved before vouchers#184 (or a copy without one) shows. */
+const termFee = (cents) => centsToDollars(cents ?? 5000);
+
+/** The note beside an empty fee override (vouchers#184): what it falls back to. */
+export function inheritedFeeNote(form) {
+  const cents = dollarsToCents(form?.fee);
+  return cents === null
+    ? 'Leave empty to use the term’s fee.'
+    : `Leave empty to use the term’s fee ($${centsToDollars(cents)}).`;
+}
+
+/** A fee override as typed (vouchers#184): '' = the term's (null); a bad amount goes on `errors`. */
+function feeOverrideCents(text, problem, errors) {
+  const s = String(text ?? '').trim();
+  if (s === '') return null;
+  const cents = dollarsToCents(s);
+  if (cents === null) errors.push(problem);
+  return cents;
+}
 
 const classToForm = (c) => ({
   // An enrolment option (vouchers#169): what parents buy, pointing at one Clubworx class.
@@ -150,18 +170,22 @@ const classToForm = (c) => ({
   display_name: c.display_name ?? c.class_name,
   ages: c.ages ?? '',
   description: c.description ?? '',
-  sort_order: c.sort_order === null || c.sort_order === undefined ? '' : String(c.sort_order),
   invitation_only: c.invitation_only === true,
-  fee: centsToDollars(c.non_refundable_fee_cents ?? 5000),
+  // Its fee override (vouchers#184): '' = the term's.
+  fee: centsToDollars(c.non_refundable_fee_cents),
   class_name: c.class_name,
   location_name: c.location_name ?? null,
   term_price: centsToDollars(c.term_price_cents),
   two_session: c.two_session === true,
+  // "Allow a second day" and its price (vouchers#183): the option's another-day price.
+  allow_second_day: c.another_day_price_cents !== null && c.another_day_price_cents !== undefined,
+  second_day_price: centsToDollars(c.another_day_price_cents),
   // A two-day option's pairs (vouchers#171), each with its saved id.
   pairs: (c.pairs ?? []).map((p) => ({
     id: p.id ?? null, key: p.id ?? nextPairKey(), main: p.main ? { ...p.main } : null, partner: p.partner ? { ...p.partner } : null,
   })),
-  // A one-day option's named add-ons (vouchers#172), each with its saved id.
+  // A one-day option's special (named) add-on (vouchers#172, #185): a list of
+  // none or one, with its saved id.
   addons: (c.addons ?? []).map((a) => ({
     id: a.id ?? null,
     key: a.id ?? nextAddonKey(),
@@ -170,7 +194,7 @@ const classToForm = (c) => ({
     weekdays: [...(a.weekdays ?? [])],
     price: centsToDollars(a.price_cents),
     invitation_only: a.invitation_only === true,
-    fee: centsToDollars(a.non_refundable_fee_cents ?? 5000),
+    fee: centsToDollars(a.non_refundable_fee_cents), // '' = the term's (vouchers#184)
   })),
 });
 
@@ -191,22 +215,32 @@ export function termToForm(term) {
     plan_one_id: term.plan_one?.id ?? '',
     plan_two_id: term.plan_two?.id ?? '',
     plans_start_on: term.plans_start_on ?? '',
-    another_day_price: centsToDollars(term.another_day_price_cents),
-    classes: (term.classes ?? []).map(classToForm),
+    fee: termFee(term.non_refundable_fee_cents),
+    classes: inOptionOrder(term.classes).map(classToForm),
   };
 }
 
 /**
+ * Options in the order parents see them (vouchers#180): sort order, then their
+ * place in the Worker's list — the Worker's own order. The cards keep this
+ * order, and the save writes each card's position as its sort order.
+ */
+const inOptionOrder = (classes) => (classes ?? [])
+  .map((c, i) => ({ c, i }))
+  .sort((a, b) => (a.c.sort_order ?? 0) - (b.c.sort_order ?? 0) || a.i - b.i)
+  .map(({ c }) => c);
+
+/**
  * "New term" started from another term (vouchers#176): the Worker's copy
- * (terms/:id/copy — options, pairs, add-ons, another-day price, no ids) → a
+ * (terms/:id/copy — options with their second-day prices, pairs, add-ons, no ids) → a
  * new term's form. Dates, windows and plans stay blank; every option, pair and
  * add-on gets a fresh key and no id, so the save creates them anew.
  */
 export function copyToForm(copy) {
   return {
     ...blankForm(),
-    another_day_price: centsToDollars(copy?.another_day_price_cents),
-    classes: (copy?.classes ?? []).map((c) => {
+    fee: termFee(copy?.non_refundable_fee_cents),
+    classes: inOptionOrder(copy?.classes).map((c) => {
       const option = classToForm({ ...c, id: null });
       newOptionSeq += 1;
       return {
@@ -254,16 +288,14 @@ export function formToPayload(form) {
     errors.push('Add the waiver link — families new to Urban Jungle are sent it to sign the waiver.');
   }
 
-  // The term-wide "another day" price (vouchers#172): blank = not offered.
-  let anotherDay = null;
-  if (String(form.another_day_price ?? '').trim() !== '') {
-    anotherDay = dollarsToCents(form.another_day_price);
-    if (anotherDay === null) errors.push('The "another day" price is not an amount in dollars.');
-  }
+  // The term's non-refundable fee (vouchers#184): required.
+  const termFeeCents = dollarsToCents(form.fee);
+  if (termFeeCents === null) errors.push('Enter the term\'s non-refundable fee in dollars, e.g. 50.');
 
-  const classes = form.classes.map((c) => {
+  const classes = form.classes.map((c, position) => {
     const displayName = String(c.display_name ?? '').trim() || c.class_name;
-    const label = displayName;
+    const label = displayName || 'A new option';
+    if (!String(c.class_name ?? '').trim()) errors.push(`${label}: choose its Clubworx class.`);
     const price = dollarsToCents(c.term_price);
     if (price === null) errors.push(`${label}: enter the term price in dollars.`);
     const pairs = c.two_session ? (c.pairs ?? []) : [];
@@ -274,26 +306,28 @@ export function formToPayload(form) {
     if (pairs.some((p) => p.main && p.partner && groupKey(p.main) === groupKey(p.partner))) {
       errors.push(`${label}: a pair’s two sessions are the same session — choose two different days or times.`);
     }
-    const feeText = String(c.fee ?? '').trim();
-    const fee = feeText === '' ? 5000 : dollarsToCents(feeText);
-    if (fee === null) errors.push(`${label}: the non-refundable fee is not an amount in dollars.`);
-    const orderText = String(c.sort_order ?? '').trim();
-    const sortOrder = orderText === '' ? 0 : (/^-?\d+$/.test(orderText) ? Number(orderText) : null);
-    if (sortOrder === null) errors.push(`${label}: the sort order must be a whole number.`);
+    const fee = feeOverrideCents(c.fee, `${label}: the non-refundable fee is not an amount in dollars.`, errors);
     const textOrNull = (v) => (String(v ?? '').trim() === '' ? null : String(v).trim());
     const addons = c.two_session ? [] : addonsToPayload(label, c.addons ?? [], errors);
+    // The second-day price (vouchers#183): only a one-day card with the tick sends one.
+    let anotherDay = null;
+    if (!c.two_session && c.allow_second_day === true) {
+      anotherDay = dollarsToCents(c.second_day_price);
+      if (anotherDay === null) errors.push(`${label}: enter the second-day price in dollars.`);
+    }
     return {
       ...(c.id ? { id: c.id } : {}),
       display_name: displayName,
       ages: textOrNull(c.ages),
       description: textOrNull(c.description),
-      sort_order: sortOrder,
+      sort_order: position, // the card's place on the page (vouchers#180)
       invitation_only: c.invitation_only === true,
       non_refundable_fee_cents: fee,
       class_name: c.class_name,
       location_name: c.location_name ?? null,
       term_price_cents: price,
       two_session: c.two_session === true,
+      another_day_price_cents: anotherDay,
       pairs: pairs.map((p) => ({ ...(p.id ? { id: p.id } : {}), main: { ...p.main }, partner: { ...p.partner } })),
       addons,
     };
@@ -302,6 +336,7 @@ export function formToPayload(form) {
   // Display names are unique in a term (the Worker refuses a repeat, any case).
   const seenNames = new Set();
   for (const c of classes) {
+    if (!c.display_name) continue; // a new card with no name or class: already named above
     const key = c.display_name.toLowerCase();
     if (seenNames.has(key)) errors.push(`"${c.display_name}" is the name of two options — give each option its own name.`);
     seenNames.add(key);
@@ -328,28 +363,27 @@ export function formToPayload(form) {
       plan_one_id: blankToNull(form.plan_one_id),
       plan_two_id: blankToNull(form.plan_two_id),
       plans_start_on: blankToNull(form.plans_start_on),
-      another_day_price_cents: anotherDay,
+      non_refundable_fee_cents: termFeeCents,
       classes,
     },
   };
 }
 
-/** An option's add-ons (vouchers#172) → the Worker's shape; what is wrong goes on `errors`, in words. */
+/**
+ * An option's special add-on (vouchers#172, #185) → the Worker's shape, a list
+ * of none or one; what is wrong goes on `errors`, in words.
+ */
 function addonsToPayload(label, addons, errors) {
-  const seen = new Set();
+  if (addons.length > 1) errors.push(`${label}: a card takes one special add-on — remove the others.`);
   return addons.map((a) => {
     const name = String(a.display_name ?? '').trim();
     if (!name) errors.push(`${label}: give each add-on a name.`);
-    else if (seen.has(name.toLowerCase())) errors.push(`${label}: "${name}" is the name of two add-ons — give each its own name.`);
-    seen.add(name.toLowerCase());
     const at = `${label}: ${name || 'an add-on'} —`;
     if (name && !String(a.class_name ?? '').trim()) errors.push(`${at} choose the Clubworx class it books.`);
     if (name && (a.weekdays ?? []).length === 0) errors.push(`${at} tick at least one weekday.`);
     const price = dollarsToCents(a.price);
     if (name && price === null) errors.push(`${at} enter its price in dollars.`);
-    const feeText = String(a.fee ?? '').trim();
-    const fee = feeText === '' ? 5000 : dollarsToCents(feeText);
-    if (name && fee === null) errors.push(`${at} the non-refundable fee is not an amount in dollars.`);
+    const fee = feeOverrideCents(a.fee, `${at} the non-refundable fee is not an amount in dollars.`, name ? errors : []);
     return {
       ...(a.id ? { id: a.id } : {}),
       display_name: name,
@@ -362,20 +396,11 @@ function addonsToPayload(label, addons, errors) {
   });
 }
 
-// ── Classes ──────────────────────────────────────────────────────────────
-
-/**
- * Add a Clubworx class to the chosen list by name, or remove it. A session row
- * on any day picks its class: pass `row.class_name`.
- */
-export function toggleChosenClass(chosen, name) {
-  if (chosen.some((c) => c.class_name === name)) return chosen.filter((c) => c.class_name !== name);
-  return [...chosen, newOption(name, name)];
-}
+// ── Option cards (vouchers#169, #180) ────────────────────────────────────
 
 let newOptionSeq = 0;
 
-/** A new enrolment option on a Clubworx class (vouchers#169); `key` tells unsaved cards apart. */
+/** A new enrolment option (vouchers#169); `key` tells unsaved cards apart. */
 function newOption(className, displayName) {
   newOptionSeq += 1;
   return {
@@ -384,13 +409,14 @@ function newOption(className, displayName) {
     display_name: displayName,
     ages: '',
     description: '',
-    sort_order: '',
     invitation_only: false,
-    fee: NON_REFUNDABLE_FEE_DEFAULT,
+    fee: '', // no override: the term's (vouchers#184)
     class_name: className,
     location_name: null,
     term_price: '',
     two_session: false,
+    allow_second_day: false,
+    second_day_price: '',
     pairs: [],
     addons: [],
   };
@@ -407,28 +433,113 @@ export function newPair() {
 let addonSeq = 0;
 const nextAddonKey = () => `addon-${(addonSeq += 1)}`;
 
-/** A new named add-on for a one-day option (vouchers#172), blank, with the $50 fee; `key` tells unsaved add-ons apart. */
+/** A new named add-on for a one-day option (vouchers#172), blank, using the term's fee; `key` tells unsaved add-ons apart. */
 export function newAddon() {
   return {
     id: null, key: nextAddonKey(), display_name: '', class_name: '', weekdays: [], price: '',
-    invitation_only: false, fee: NON_REFUNDABLE_FEE_DEFAULT,
+    invitation_only: false, fee: '', // no override: the term's (vouchers#184)
   };
+}
+
+/** Whether a card shows its "Special add-on" section: one-day cards only (vouchers#185). */
+export const showsSpecialAddon = (option) => option?.two_session !== true;
+
+/** The card with its special add-on, blank; a card that has one is returned as it is (vouchers#185). */
+export function addSpecialAddon(option) {
+  return (option.addons ?? []).length ? option : { ...option, addons: [newAddon()] };
+}
+
+/** The card without its special add-on (vouchers#185). */
+export function removeSpecialAddon(option) {
+  return { ...option, addons: [] };
 }
 
 /** A card's stable key: the option's id, or the key it was given when added. */
 export const optionKey = (option) => option.id ?? option.key;
 
 /**
- * Another option on a Clubworx class already chosen (e.g. Team beside Punks,
- * both on "Punks in the Gym & Team"). Its name starts blank for staff to fill in.
+ * "Add a card": a new option at the end, sold as one day a week, its Clubworx
+ * class and name blank for staff to fill in. Picking a class another card
+ * already uses makes a second option on it (Team beside Punks).
  */
-export function addOption(chosen, className) {
-  return [...chosen, newOption(className, '')];
+export function addCard(chosen) {
+  return [...chosen, newOption('', '')];
 }
 
 /** Remove one option. */
 export function removeOption(chosen, option) {
   return chosen.filter((c) => c !== option);
+}
+
+/**
+ * The up (-1) and down (+1) arrows: the cards with `option` moved one place.
+ * Unchanged at either end. The save sends each card's position as its sort order.
+ */
+export function moveCard(chosen, option, step) {
+  const from = chosen.indexOf(option);
+  const to = from + step;
+  if (from === -1 || to < 0 || to >= chosen.length) return chosen;
+  const out = [...chosen];
+  [out[from], out[to]] = [out[to], out[from]];
+  return out;
+}
+
+/** How a card is sold: the option's one-day or two-day kind, in words. */
+export const SOLD_AS = [
+  { value: 'one_day', label: 'One day a week' },
+  { value: 'fixed_pair', label: 'Fixed pair of days' },
+];
+
+export const soldAs = (option) => (option?.two_session === true ? 'fixed_pair' : 'one_day');
+
+/**
+ * The card sold another way. Its pairs and add-ons are kept on the card, but
+ * only a fixed pair's pairs and a one-day card's add-ons are sent on save.
+ */
+export function setSoldAs(option, value) {
+  return { ...option, two_session: value === 'fixed_pair' };
+}
+
+/**
+ * The card with "Allow a second day" ticked or not (vouchers#183). Ticking it
+ * on a card whose price is blank fills in the first other ticked card's price,
+ * so today's one price is typed once. Unticking keeps the typed price for a
+ * later tick. `options` = all the cards, to find that price.
+ */
+export function setAllowSecondDay(options, option, on) {
+  const next = { ...option, allow_second_day: on === true };
+  if (next.allow_second_day && String(next.second_day_price ?? '').trim() === '') {
+    const other = options.find((o) => o !== option && o.allow_second_day && !o.two_session
+      && dollarsToCents(o.second_day_price) !== null);
+    if (other) next.second_day_price = other.second_day_price;
+  }
+  return next;
+}
+
+/**
+ * The parent page's second-day question with this card's price, as that page
+ * writes money ("+$100", "+$95.50"); no price while it is blank or not an amount.
+ */
+export function secondDayPreview(option) {
+  const cents = dollarsToCents(option?.second_day_price);
+  const price = cents === null ? '' : ` +$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+  return `“Add a second day?${price}”`;
+}
+
+const andList = (names) => (names.length < 2 ? names.join('')
+  : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/**
+ * The staff-only note on a card whose Clubworx class another option in the
+ * term also uses — they share its places — or null. Never sent to parents.
+ */
+export function sharesPlacesNote(options, option) {
+  const name = String(option?.class_name ?? '').trim();
+  if (!name) return null;
+  const others = (options ?? [])
+    .filter((o) => o !== option && String(o.class_name ?? '').trim() === name)
+    .map((o) => String(o.display_name ?? '').trim() || o.class_name);
+  return others.length ? `Shares places with ${andList(others)}` : null;
 }
 
 // ── The Clubworx class list, laid out like the timetable (vouchers#157) ──
@@ -485,47 +596,6 @@ export function slotLabel(session) {
 
 /** The chip that shows every location; the default. */
 export const ALL_LOCATIONS = 'All';
-
-/** Location chips: All, then each location the term's sessions are at, A–Z. */
-export function locationChips(classes) {
-  const names = new Set();
-  for (const c of classes ?? []) {
-    for (const s of c.sessions ?? []) if (s.location_name) names.add(s.location_name);
-  }
-  return [ALL_LOCATIONS, ...[...names].sort((a, b) => a.localeCompare(b))];
-}
-
-/** What to say when the chip and search together hide every class. */
-export function emptyFilterMessage({ location = null, search = '' } = {}) {
-  const at = location && location !== ALL_LOCATIONS ? location : null;
-  const text = String(search ?? '').trim();
-  if (at && text) return `No classes at ${at} match "${text}". Clear the search or choose All.`;
-  if (text) return `No classes match "${text}". Clear the search to see them all.`;
-  if (at) return `No classes at ${at}. Choose All to see them all.`;
-  return 'No classes to show.';
-}
-
-/**
- * The chosen classes sorted by their first weekly session (Monday first, then
- * start time), read from the loaded Clubworx list. Classes not in that list
- * (e.g. nothing loaded yet) keep their order, after the rest. Returns the same
- * objects, so the cards still edit the form.
- */
-export function chosenInTimetableOrder(chosen, classes) {
-  const first = new Map();
-  for (const c of classes ?? []) {
-    const earliest = [...(c.sessions ?? [])].sort(bySlot)[0];
-    if (earliest) first.set(c.name, earliest);
-  }
-  return (chosen ?? [])
-    .map((c, i) => ({ c, i, slot: first.get(c.class_name) }))
-    .sort((a, b) => {
-      if (a.slot && b.slot) return bySlot(a.slot, b.slot) || a.c.class_name.localeCompare(b.c.class_name);
-      if (a.slot || b.slot) return a.slot ? -1 : 1;
-      return a.i - b.i;
-    })
-    .map(({ c }) => c);
-}
 
 /**
  * The class list to lay out: what was just read from Clubworx, or — when this
@@ -711,32 +781,6 @@ export function lateStartWarning(form, savedClasses, readClasses) {
 const sessionWhen = (s) => `${s.weekday} ${clock(s.start_time)}`;
 
 /**
- * The add-on's "Clubworx class it books" choices for the combobox: one per
- * class, each with its days and start times sorted by weekday then time, the
- * classes by their first session. The add-on's own class stays first when the
- * list does not hold it, so a saved choice is never silently dropped.
- *
- * @returns {{name: string, when: string}[]}
- */
-export function addonClassChoices(classes, current) {
-  const list = (classes ?? []).map((c) => {
-    const sessions = [...(c.sessions ?? [])].sort(bySlot);
-    const when = [...new Set(sessions.map(sessionWhen))].join(' · ');
-    return { name: c.name, first: sessions[0], when: when || 'No sessions this term' };
-  });
-  list.sort((a, b) => {
-    if (a.first && b.first) return bySlot(a.first, b.first) || a.name.localeCompare(b.name);
-    if (a.first || b.first) return a.first ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  });
-  const out = list.map(({ name, when }) => ({ name, when }));
-  if (current && !out.some((c) => c.name === current)) {
-    out.unshift({ name: current, when: out.length ? 'Not in the sessions read for this term' : '' });
-  }
-  return out;
-}
-
-/**
  * An option whose Clubworx class has no sessions between the term dates, in
  * words, or null — the cause of "No sessions this term" on the parent page.
  * Silent until sessions have been read (here or saved with the term).
@@ -746,4 +790,53 @@ export function noSessionsWarning(option, classes) {
   const c = classes.find((x) => x.name === option.class_name);
   if (c?.sessions?.length) return null;
   return `${option.class_name} has no sessions between the term dates, so parents will see "No sessions this term" and cannot pick it. Check the class name or the term dates in Clubworx.`;
+}
+
+// ── The card's Clubworx class picker (vouchers#180) ──────────────────────
+
+/** A class's days and start times, Monday first, e.g. "Monday 4:30 pm · Saturday 9:00 am"; '' if not in `classes`. */
+export function classWhen(name, classes) {
+  const c = (classes ?? []).find((x) => x.name === name);
+  return [...new Set([...(c?.sessions ?? [])].sort(bySlot).map(sessionWhen))].join(' · ');
+}
+
+/**
+ * The card's class picker (a combobox, never a native select): the classes
+ * grouped by the weekdays they run, Monday first, each day's classes by their
+ * start time that day. A class on several days is under each; every entry
+ * reads with all its days and times. Classes with no sessions in the term come
+ * last. The card's own class leads, under "Saved choice", when the list does
+ * not hold it, so a saved choice is never silently dropped.
+ *
+ * @returns {{weekday: string, classes: {name: string, when: string}[]}[]}
+ */
+export function classPickerGroups(classes, current = '') {
+  const byDay = new Map();
+  const idle = [];
+  for (const c of classes ?? []) {
+    const when = classWhen(c.name, classes);
+    if (!c.sessions?.length) {
+      idle.push({ name: c.name, when: 'No sessions this term' });
+      continue;
+    }
+    for (const s of c.sessions) {
+      const day = byDay.get(s.weekday) ?? new Map();
+      const seen = day.get(c.name);
+      if (!seen || String(s.start_time) < String(seen.start_time)) day.set(c.name, { name: c.name, when, start_time: s.start_time });
+      byDay.set(s.weekday, day);
+    }
+  }
+  const groups = [...byDay.keys()]
+    .sort((a, b) => dayRank(a) - dayRank(b))
+    .map((weekday) => ({
+      weekday,
+      classes: [...byDay.get(weekday).values()]
+        .sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)) || a.name.localeCompare(b.name))
+        .map(({ name, when }) => ({ name, when })),
+    }));
+  if (idle.length) groups.push({ weekday: 'No sessions this term', classes: idle.sort((a, b) => a.name.localeCompare(b.name)) });
+  if (current && !(classes ?? []).some((c) => c.name === current)) {
+    groups.unshift({ weekday: 'Saved choice', classes: [{ name: current, when: classes?.length ? 'Not in the sessions read for this term' : '' }] });
+  }
+  return groups;
 }

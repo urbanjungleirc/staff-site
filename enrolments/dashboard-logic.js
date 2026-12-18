@@ -3,15 +3,25 @@
 // tell staff what needs doing. The Worker filters, searches and re-checks
 // everything; nothing here decides who may do what.
 
+// The page opens on Needs attention, then Paid (vouchers#186). "Needs attention"
+// is the Worker's needs_follow_up view: a follow-up or a failed parent
+// confirmation — both staff work. The enrolment badge keeps "Needs follow-up".
 export const FILTERS = [
-  { key: 'all', label: 'All' },
-  { key: 'needs_follow_up', label: 'Needs follow-up' },
+  { key: 'needs_follow_up', label: 'Needs attention' },
+  { key: 'paid', label: 'Paid' },
   { key: 'needs_review', label: 'New contact to check' },
   { key: 'waiver_outstanding', label: 'Waiver outstanding' },
   { key: 'held', label: 'Held' },
-  { key: 'paid', label: 'Paid' },
+  // Children whose parent acknowledged an invitation-only option or add-on (vouchers#182).
+  { key: 'invitation', label: 'Invitation only' },
   { key: 'refunded', label: 'Refunded' },
+  { key: 'all', label: 'All' },
 ];
+
+export const DEFAULT_STATUS = 'needs_follow_up';
+
+/** The chip a term opens on: Needs attention while any family needs it, else Paid. */
+export const openingStatus = (counts) => (Number(counts?.needs_follow_up) > 0 ? DEFAULT_STATUS : 'paid');
 
 const BASE = '/v1/staff/enrolments';
 
@@ -89,21 +99,92 @@ export function splitOrders(orders, { query = '' } = {}) {
   return { shown: list.filter((o) => !unfinished(o)), unfinished: list.filter(unfinished) };
 }
 
+// ── One row per child (vouchers#186) ─────────────────────────────────────
+// Built from the list response: a child's lines (its option and any second day
+// or add-on) in one family's order make one row. The other children come from
+// the order's `family` — every line, unfiltered (vouchers#179) — so an open
+// row names the whole family whatever the view or search.
+
+// Most urgent first: a child's row shows the first of these its lines have.
+const URGENCY = ['needs_follow_up', 'held', 'paid', 'fulfilled', 'refunded', 'released'];
+const urgency = (status) => {
+  const i = URGENCY.indexOf(status);
+  return i === -1 ? URGENCY.length : i;
+};
+
+const lineText = (e) => {
+  const days = sessionsText(e.sessions);
+  return days ? `${e.class_name} · ${days}` : e.class_name;
+};
+
+/** An order's lines → [key, lines] per child, in child order; each child's option line first. */
+function byChild(order, lines) {
+  const children = new Map();
+  for (const e of lines ?? []) {
+    const key = `${order.id}:${Number.isInteger(e.child_index) ? e.child_index : e.child_name}`;
+    if (!children.has(key)) children.set(key, []);
+    children.get(key).push(e);
+  }
+  for (const list of children.values()) {
+    list.sort((a, b) => (a.kind === 'primary' ? 0 : 1) - (b.kind === 'primary' ? 0 : 1));
+  }
+  return [...children];
+}
+
+/** What names a child in a list: its key, name, options with days, and most urgent status. */
+const childSummary = (key, lines) => ({
+  key,
+  child_name: lines[0].child_name,
+  option: lines.map(lineText).join(' + '),
+  status: lines.map((e) => e.status).sort((a, b) => urgency(a) - urgency(b))[0],
+});
+
+/** The view's orders → one row per child, each with its lines, family and other children. */
+export function childRows(orders) {
+  const rows = [];
+  for (const order of orders ?? []) {
+    const inView = byChild(order, order.enrolments).map(([key, lines]) => ({
+      ...childSummary(key, lines),
+      order,
+      email: order.email,
+      lines,
+      price_cents: lines.reduce((sum, e) => sum + Number(e.price_cents || 0), 0),
+      waiver_outstanding: lines.some((e) => e.waiver_outstanding === true),
+      needs_review: lines.some((e) => e.needs_review === true),
+      invitation_acknowledged: lines.some((e) => e.invitation_acknowledged === true),
+    }));
+    const shownKeys = new Set(inView.map((r) => r.key));
+    // A Worker before vouchers#179 sends no family: fall back to the lines in view.
+    const family = byChild(order, order.family ?? order.enrolments)
+      .map(([key, lines]) => ({ ...childSummary(key, lines), in_view: shownKeys.has(key) }));
+    for (const row of inView) {
+      row.others = family.filter((c) => c.key !== row.key);
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
 export const enrolmentBadge = (status) => ENROLMENT_BADGES[status] ?? { label: String(status), tone: 'muted' };
 export const orderBadge = (status) => ORDER_BADGES[status] ?? { label: String(status), tone: 'muted' };
 
 const sentence = (s) => String(s ?? '').trim().replace(/[.\s]+$/, '');
 
 /** What a family's card should tell staff to do, most urgent first. */
-export function attentionNotes(order) {
+export const attentionNotes = (order) => [...orderNotes(order), ...lineNotes(order.enrolments)];
+
+/** What one child's row should tell staff: the family's failed confirmation, then that child's lines. */
+export const rowNotes = (row) => [...orderNotes(row.order), ...lineNotes(row.lines)];
+
+function orderNotes(order) {
+  return order?.confirmation_failed
+    ? [{ tone: 'error', text: `The parent's confirmation email was not sent (${sentence(order.last_error)}). Resend it.` }]
+    : [];
+}
+
+function lineNotes(lines) {
   const notes = [];
-  if (order.confirmation_failed) {
-    notes.push({
-      tone: 'error',
-      text: `The parent's confirmation email was not sent (${sentence(order.last_error)}). Resend it.`,
-    });
-  }
-  for (const e of order.enrolments ?? []) {
+  for (const e of lines ?? []) {
     if (e.status !== 'needs_follow_up') continue;
     const what = `${e.child_name} · ${e.class_name}: ${sentence(e.last_error) || 'a background step failed'}.`;
     notes.push({
@@ -114,7 +195,7 @@ export function attentionNotes(order) {
     });
   }
   const reviewed = new Set();
-  for (const e of order.enrolments ?? []) {
+  for (const e of lines ?? []) {
     if (!e.needs_review || reviewed.has(e.child_name)) continue;
     reviewed.add(e.child_name);
     notes.push({
@@ -124,7 +205,7 @@ export function attentionNotes(order) {
     });
   }
   const owing = new Set();
-  for (const e of order.enrolments ?? []) {
+  for (const e of lines ?? []) {
     if (e.waiver_outstanding && !owing.has(e.child_name)) {
       owing.add(e.child_name);
       notes.push({ tone: 'info', text: `${e.child_name} still owes a waiver.` });
