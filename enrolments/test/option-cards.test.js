@@ -79,6 +79,8 @@ describe('the card form round-trips to the same Worker body', () => {
       plan_two_id: '42',
       plans_start_on: '2027-01-19',
       another_day_price_cents: 10000,
+      // A term saved before vouchers#184 shows, and saves, the $50 term fee.
+      non_refundable_fee_cents: 5000,
       classes: SAVED.classes.map(({ addons, pairs, ...o }) => ({
         ...o,
         pairs: pairs.map((p) => ({ ...p })),
@@ -129,10 +131,10 @@ describe('card order from the arrows', () => {
 });
 
 describe('a new card', () => {
-  test('starts with no class, sold as one day a week, with the $50 fee, and sends no id', () => {
+  test('starts with no class, sold as one day a week, using the term’s fee, and sends no id', () => {
     const [card] = addCard([]);
     expect(card).toMatchObject({
-      id: null, class_name: '', display_name: '', two_session: false, fee: '50.00', pairs: [], addons: [],
+      id: null, class_name: '', display_name: '', two_session: false, fee: '', pairs: [], addons: [],
     });
     expect(soldAs(card)).toBe('one_day');
     expect(addCard([])[0].key).not.toBe(card.key);

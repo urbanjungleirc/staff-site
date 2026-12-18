@@ -63,17 +63,17 @@ describe('enrolment options on the settings form (vouchers#169)', () => {
     ]);
   });
 
-  test('a new option left unnamed is named after its Clubworx class, with the $50 fee, and sends no id', () => {
+  test('a new option left unnamed is named after its Clubworx class, uses the term’s fee, and sends no id', () => {
     const [option] = addCard([]);
     expect(option).toMatchObject({
-      id: null, class_name: '', display_name: '', ages: '', description: '', invitation_only: false, fee: '50.00',
+      id: null, class_name: '', display_name: '', ages: '', description: '', invitation_only: false, fee: '',
     });
     option.class_name = 'Wombats';
     option.term_price = '250';
     const { payload } = formToPayload({ ...termToForm(SAVED), classes: [option] });
     expect(payload.classes[0]).toEqual(expect.objectContaining({
       class_name: 'Wombats', display_name: 'Wombats', ages: null, description: null, sort_order: 0,
-      invitation_only: false, non_refundable_fee_cents: 5000,
+      invitation_only: false, non_refundable_fee_cents: null,
     }));
     expect(payload.classes[0]).not.toHaveProperty('id');
   });
@@ -83,7 +83,7 @@ describe('enrolment options on the settings form (vouchers#169)', () => {
     const more = addCard(chosen);
     more[2].class_name = SHARED;
     expect(more).toHaveLength(3);
-    expect(more[2]).toMatchObject({ id: null, class_name: SHARED, display_name: '', fee: '50.00' });
+    expect(more[2]).toMatchObject({ id: null, class_name: SHARED, display_name: '', fee: '' });
     expect(new Set(more.map(optionKey)).size).toBe(3);
 
     const fewer = removeOption(more, more[0]);

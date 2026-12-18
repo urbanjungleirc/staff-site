@@ -67,10 +67,10 @@ describe('add-ons on the form', () => {
     expect(formToPayload(form).payload.another_day_price_cents).toBeNull();
   });
 
-  test('a new option has no add-ons; a new add-on starts blank with the $50 fee', () => {
+  test('a new option has no add-ons; a new add-on starts blank, using the term’s fee (vouchers#184)', () => {
     expect(addCard([])[0].addons).toEqual([]);
     expect(newAddon()).toMatchObject({
-      id: null, display_name: '', class_name: '', weekdays: [], price: '', invitation_only: false, fee: '50.00',
+      id: null, display_name: '', class_name: '', weekdays: [], price: '', invitation_only: false, fee: '',
     });
     expect(newAddon().key).not.toBe(newAddon().key);
   });

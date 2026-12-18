@@ -137,12 +137,34 @@ export function blankForm() {
     plans_start_on: '',
     // The term-wide "another day of the same class" add-on price (vouchers#172); '' = not offered.
     another_day_price: '',
+    // The term's non-refundable fee (vouchers#184), top of the page; cards and add-ons may override it.
+    fee: NON_REFUNDABLE_FEE_DEFAULT,
     classes: [],
   };
 }
 
-/** The non-refundable fee a new option starts with (vouchers#169). */
+/** The non-refundable fee a new term starts with (vouchers#169; the term's since vouchers#184). */
 export const NON_REFUNDABLE_FEE_DEFAULT = '50.00';
+
+/** The term fee a term saved before vouchers#184 (or a copy without one) shows. */
+const termFee = (cents) => centsToDollars(cents ?? 5000);
+
+/** The note beside an empty fee override (vouchers#184): what it falls back to. */
+export function inheritedFeeNote(form) {
+  const cents = dollarsToCents(form?.fee);
+  return cents === null
+    ? 'Leave empty to use the term’s fee.'
+    : `Leave empty to use the term’s fee ($${centsToDollars(cents)}).`;
+}
+
+/** A fee override as typed (vouchers#184): '' = the term's (null); a bad amount goes on `errors`. */
+function feeOverrideCents(text, problem, errors) {
+  const s = String(text ?? '').trim();
+  if (s === '') return null;
+  const cents = dollarsToCents(s);
+  if (cents === null) errors.push(problem);
+  return cents;
+}
 
 const classToForm = (c) => ({
   // An enrolment option (vouchers#169): what parents buy, pointing at one Clubworx class.
@@ -151,7 +173,8 @@ const classToForm = (c) => ({
   ages: c.ages ?? '',
   description: c.description ?? '',
   invitation_only: c.invitation_only === true,
-  fee: centsToDollars(c.non_refundable_fee_cents ?? 5000),
+  // Its fee override (vouchers#184): '' = the term's.
+  fee: centsToDollars(c.non_refundable_fee_cents),
   class_name: c.class_name,
   location_name: c.location_name ?? null,
   term_price: centsToDollars(c.term_price_cents),
@@ -170,7 +193,7 @@ const classToForm = (c) => ({
     weekdays: [...(a.weekdays ?? [])],
     price: centsToDollars(a.price_cents),
     invitation_only: a.invitation_only === true,
-    fee: centsToDollars(a.non_refundable_fee_cents ?? 5000),
+    fee: centsToDollars(a.non_refundable_fee_cents), // '' = the term's (vouchers#184)
   })),
 });
 
@@ -192,6 +215,7 @@ export function termToForm(term) {
     plan_two_id: term.plan_two?.id ?? '',
     plans_start_on: term.plans_start_on ?? '',
     another_day_price: centsToDollars(term.another_day_price_cents),
+    fee: termFee(term.non_refundable_fee_cents),
     classes: inOptionOrder(term.classes).map(classToForm),
   };
 }
@@ -216,6 +240,7 @@ export function copyToForm(copy) {
   return {
     ...blankForm(),
     another_day_price: centsToDollars(copy?.another_day_price_cents),
+    fee: termFee(copy?.non_refundable_fee_cents),
     classes: inOptionOrder(copy?.classes).map((c) => {
       const option = classToForm({ ...c, id: null });
       newOptionSeq += 1;
@@ -271,6 +296,10 @@ export function formToPayload(form) {
     if (anotherDay === null) errors.push('The "another day" price is not an amount in dollars.');
   }
 
+  // The term's non-refundable fee (vouchers#184): required.
+  const termFeeCents = dollarsToCents(form.fee);
+  if (termFeeCents === null) errors.push('Enter the term\'s non-refundable fee in dollars, e.g. 50.');
+
   const classes = form.classes.map((c, position) => {
     const displayName = String(c.display_name ?? '').trim() || c.class_name;
     const label = displayName || 'A new option';
@@ -285,9 +314,7 @@ export function formToPayload(form) {
     if (pairs.some((p) => p.main && p.partner && groupKey(p.main) === groupKey(p.partner))) {
       errors.push(`${label}: a pair’s two sessions are the same session — choose two different days or times.`);
     }
-    const feeText = String(c.fee ?? '').trim();
-    const fee = feeText === '' ? 5000 : dollarsToCents(feeText);
-    if (fee === null) errors.push(`${label}: the non-refundable fee is not an amount in dollars.`);
+    const fee = feeOverrideCents(c.fee, `${label}: the non-refundable fee is not an amount in dollars.`, errors);
     const textOrNull = (v) => (String(v ?? '').trim() === '' ? null : String(v).trim());
     const addons = c.two_session ? [] : addonsToPayload(label, c.addons ?? [], errors);
     return {
@@ -338,6 +365,7 @@ export function formToPayload(form) {
       plan_two_id: blankToNull(form.plan_two_id),
       plans_start_on: blankToNull(form.plans_start_on),
       another_day_price_cents: anotherDay,
+      non_refundable_fee_cents: termFeeCents,
       classes,
     },
   };
@@ -357,9 +385,7 @@ function addonsToPayload(label, addons, errors) {
     if (name && (a.weekdays ?? []).length === 0) errors.push(`${at} tick at least one weekday.`);
     const price = dollarsToCents(a.price);
     if (name && price === null) errors.push(`${at} enter its price in dollars.`);
-    const feeText = String(a.fee ?? '').trim();
-    const fee = feeText === '' ? 5000 : dollarsToCents(feeText);
-    if (name && fee === null) errors.push(`${at} the non-refundable fee is not an amount in dollars.`);
+    const fee = feeOverrideCents(a.fee, `${at} the non-refundable fee is not an amount in dollars.`, name ? errors : []);
     return {
       ...(a.id ? { id: a.id } : {}),
       display_name: name,
@@ -386,7 +412,7 @@ function newOption(className, displayName) {
     ages: '',
     description: '',
     invitation_only: false,
-    fee: NON_REFUNDABLE_FEE_DEFAULT,
+    fee: '', // no override: the term's (vouchers#184)
     class_name: className,
     location_name: null,
     term_price: '',
@@ -407,11 +433,11 @@ export function newPair() {
 let addonSeq = 0;
 const nextAddonKey = () => `addon-${(addonSeq += 1)}`;
 
-/** A new named add-on for a one-day option (vouchers#172), blank, with the $50 fee; `key` tells unsaved add-ons apart. */
+/** A new named add-on for a one-day option (vouchers#172), blank, using the term's fee; `key` tells unsaved add-ons apart. */
 export function newAddon() {
   return {
     id: null, key: nextAddonKey(), display_name: '', class_name: '', weekdays: [], price: '',
-    invitation_only: false, fee: NON_REFUNDABLE_FEE_DEFAULT,
+    invitation_only: false, fee: '', // no override: the term's (vouchers#184)
   };
 }
 
