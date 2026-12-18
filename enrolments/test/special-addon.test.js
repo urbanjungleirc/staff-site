@@ -85,7 +85,7 @@ describe('the special add-on of a one-day card', () => {
 
     const noDay = termToForm(TERM);
     noDay.classes[0].addons[0].weekdays = [];
-    expect(formToPayload(noDay).errors).toEqual(['Stone Monkeys: Team Development — tick at least one weekday.']);
+    expect(formToPayload(noDay).errors).toEqual(['Stone Monkeys: Team Development — choose the session it books.']);
   });
 
   test('a second add-on on one card is refused, in words', () => {

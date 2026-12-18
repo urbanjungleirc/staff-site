@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=14';
+    import * as logic from './settings-logic.js?v=15';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     import * as confirmDialog from './confirm-dialog.js?v=1';
@@ -572,7 +572,7 @@
                               <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
                                 <span :class="!a.class_name && 'text-neutral-400'">
                                   <span x-text="a.class_name || 'Choose a class'"></span>
-                                  <span class="text-xs font-semibold text-neutral-700" x-show="classWhenOf(a.class_name)" x-text="` — ${classWhenOf(a.class_name)}`"></span>
+                                  <span class="text-xs font-semibold text-neutral-700" x-show="addonWhenOf(a)" x-text="` — ${addonWhenOf(a)}`"></span>
                                 </span>
                                 <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                               </button>
@@ -584,8 +584,8 @@
                                   <div>
                                     <div class="combo-group" x-text="g.weekday"></div>
                                     <template x-for="k in g.classes" :key="`${g.weekday}|${k.name}`">
-                                      <button type="button" role="option" class="combo-option" :class="a.class_name === k.name && 'active'"
-                                        :aria-selected="(a.class_name === k.name).toString()" @click="chooseAddonClass(a, k.name); open = false">
+                                      <button type="button" role="option" class="combo-option" :class="addonPicked(a, k.name, g.weekday) && 'active'"
+                                        :aria-selected="addonPicked(a, k.name, g.weekday).toString()" @click="chooseAddonClass(a, k.name, g.weekday); open = false">
                                         <span x-text="k.name"></span>
                                         <span class="text-xs font-semibold text-neutral-900 whitespace-nowrap" x-text="k.when"></span>
                                       </button>
@@ -594,15 +594,6 @@
                                 </template>
                               </div>
                             </div>
-                          </div>
-                          <span class="field-label mt-2">Day(s) it books</span>
-                          <div class="flex flex-wrap gap-2" role="group" aria-label="Day(s) it books">
-                            <template x-for="d in addonDaysOf(a)" :key="d">
-                              <button type="button" class="chip" :class="a.weekdays.includes(d) && 'on'"
-                                :aria-pressed="a.weekdays.includes(d).toString()" @click="toggleAddonDay(a, d)" x-text="d"></button>
-                            </template>
-                            <span x-show="a.class_name && !addonDaysOf(a).length" class="text-xs text-neutral-500">Load classes from Clubworx to choose the days.</span>
-                            <span x-show="!a.class_name" class="text-xs text-neutral-500">Choose the class first.</span>
                           </div>
                           <div class="mt-2 flex flex-wrap items-end gap-4">
                             <div>
@@ -913,7 +904,7 @@
     const BASE = '/v1/staff/enrolments';
 
     const REQUIRED_LOGIC = ['blankForm', 'termToForm', 'formToPayload',
-      'addonProblem', 'addonWeekdays', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST',
+      'addonProblem', 'chooseAddonSession', 'addonWhen', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST',
       'groupSessionsByWeekday', 'slotLabel', 'classesReadLabel', 'classesForLayout', 'groupFromRow', 'groupKey',
       'groupLabel', 'newPair', 'pairProblem', 'pairCounts', 'lateStartWarning', 'removeOption', 'optionKey',
       'copyToForm', 'copyProblems', 'noSessionsWarning', 'showsSpecialAddon', 'addSpecialAddon', 'removeSpecialAddon',
@@ -1339,24 +1330,26 @@
           this.replaceCard(c, window.enrolmentSettingsLogic.removeSpecialAddon(c));
         },
 
-        chooseAddonClass(a, name) {
-          a.class_name = name;
-          a.weekdays = a.weekdays.filter((d) => this.addonDaysOf(a).includes(d));
+        // Picked under a weekday, the class books that day (vouchers#189).
+        chooseAddonClass(a, name, weekday) {
+          Object.assign(a, window.enrolmentSettingsLogic.chooseAddonSession(a, name, weekday));
+        },
+
+        addonPicked(a, name, weekday) {
+          return a.class_name === name && (a.weekdays.length === 0 || a.weekdays.includes(weekday) || !this.isWeekday(weekday));
+        },
+
+        isWeekday(d) {
+          return ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].includes(d);
+        },
+
+        addonWhenOf(a) {
+          return window.enrolmentSettingsLogic.addonWhen(a, this.layoutClasses());
         },
 
         // An option whose class has no sessions in the term dates (vouchers#178).
         noSessionsText(c) {
           return window.enrolmentSettingsLogic.noSessionsWarning(c, this.layoutClasses());
-        },
-
-        // The days its class runs; an unloaded term shows the days already ticked.
-        addonDaysOf(a) {
-          const days = window.enrolmentSettingsLogic.addonWeekdays(a.class_name, this.layoutClasses());
-          return days.length ? days : [...a.weekdays];
-        },
-
-        toggleAddonDay(a, d) {
-          a.weekdays = a.weekdays.includes(d) ? a.weekdays.filter((x) => x !== d) : [...a.weekdays, d];
         },
 
         addonIssue(a) {

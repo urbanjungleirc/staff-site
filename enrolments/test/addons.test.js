@@ -85,7 +85,7 @@ describe('add-ons on the form', () => {
     expect(errorsFor({ display_name: 'Extra', weekdays: ['Friday'], price: '100' }))
       .toEqual(['Stone Monkeys: Extra — choose the Clubworx class it books.']);
     expect(errorsFor({ display_name: 'Extra two', class_name: PUNKS, price: '100' }))
-      .toEqual(['Stone Monkeys: Extra two — tick at least one weekday.']);
+      .toEqual(['Stone Monkeys: Extra two — choose the session it books.']);
     expect(errorsFor({ display_name: 'Extra three', class_name: PUNKS, weekdays: ['Friday'], price: 'free', fee: 'none' }))
       .toEqual([
         'Stone Monkeys: Extra three — enter its price in dollars.',
@@ -106,15 +106,15 @@ describe('an add-on against the sessions read for the term', () => {
 
   test('flagged when its class has no sessions on its weekdays (the Worker refuses the save)', () => {
     expect(addonProblem({ ...TEAM_DEV, weekdays: ['Wednesday', 'Thursday'] }, CLASSES))
-      .toBe(`${PUNKS} has no sessions on Wednesday or Thursday in the sessions read for this term — choose other days.`);
+      .toBe(`${PUNKS} has no sessions on Wednesday or Thursday in the sessions read for this term — choose another session.`);
     expect(addonProblem({ ...TEAM_DEV, class_name: 'Nobody' }, CLASSES))
-      .toBe('Nobody has no sessions on Friday in the sessions read for this term — choose other days.');
+      .toBe('Nobody has no sessions on Friday in the sessions read for this term — choose another session.');
   });
 
   test('not checked before sessions are read; a missing class or day is asked for', () => {
     expect(addonProblem({ ...TEAM_DEV, weekdays: ['Sunday'] }, [])).toBeNull();
     expect(addonProblem({ ...TEAM_DEV, class_name: '' }, CLASSES)).toBe('Choose the Clubworx class it books.');
-    expect(addonProblem({ ...TEAM_DEV, weekdays: [] }, CLASSES)).toBe('Tick at least one weekday.');
+    expect(addonProblem({ ...TEAM_DEV, weekdays: [] }, CLASSES)).toBe('Choose the session it books.');
   });
 
   test('the late-start warning counts an add-on\'s sessions on its weekdays', () => {
