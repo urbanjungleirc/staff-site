@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=11';
+    import * as logic from './settings-logic.js?v=12';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     window.enrolmentSettingsLogic = logic;
@@ -328,13 +328,6 @@
             Clubworx returned more events than this page reads, so the class list may be incomplete. Narrow the term dates and reload.
           </div>
 
-          <!-- The term-wide "another day of the same class" add-on (vouchers#172). -->
-          <div class="mt-5">
-            <span class="field-label">Another day of the same class ($)</span>
-            <input type="text" inputmode="decimal" class="text-field narrow" placeholder="none" x-model="form.another_day_price">
-            <p class="text-xs text-neutral-500 mt-1">Offered on every one-day option: “Add a second day? +$100”. Leave blank to offer none.</p>
-          </div>
-
           <div class="mt-5 space-y-3">
             <div x-show="!form.classes.length" class="text-sm text-neutral-500">No options yet — add a card for each thing parents buy.</div>
             <!-- One card per enrolment option (vouchers#169, #180): what parents buy, in the
@@ -419,6 +412,19 @@
                     Invitation only
                   </button>
                 </div>
+                <!-- "Allow a second day" (vouchers#183): another session of this card's class at
+                     its own price, off by default; ticking it fills the price from the other cards. -->
+                <div class="mt-3 flex flex-wrap items-end gap-4" x-show="!c.two_session">
+                  <button type="button" class="chip" :class="c.allow_second_day && 'on'" @click="setAllowSecondDayOf(c, !c.allow_second_day)">
+                    <span class="tick" :class="c.allow_second_day && 'on'"><svg viewBox="0 0 24 24" x-show="c.allow_second_day"><path d="M5 12l5 5 9-10"/></svg></span>
+                    Allow a second day
+                  </button>
+                  <div x-show="c.allow_second_day" x-cloak>
+                    <span class="field-label">Second-day price ($)</span>
+                    <input type="text" inputmode="decimal" class="text-field narrow" placeholder="100.00" x-model="c.second_day_price">
+                  </div>
+                  <p x-show="c.allow_second_day" x-cloak class="text-xs text-neutral-500 w-full">Parents may add any other session of this class, the same day included: “Add a second day? +$100”.</p>
+                </div>
                 <!-- A two-day option's fixed pairs (vouchers#171): each two session groups,
                      picked from the term's sessions laid out as above, sold for the term price. -->
                 <div class="mt-3" x-show="c.two_session">
@@ -490,7 +496,8 @@
                 <!-- A one-day card's special add-on (vouchers#172, #185): at most one, an optional
                      second weekly session on its own Clubworx class and day(s), with its own price
                      (Team Development on the Friday of "Punks in the Gym & Team"). Hidden on a
-                     fixed-pair card. "Another day of the same class" is not this. -->
+                     fixed-pair card. "Another day of the same class" is not this: it is the
+                     card's "Allow a second day" above. -->
                 <div class="mt-3" x-show="showsSpecialAddonOf(c)">
                   <span class="field-label">Special add-on</span>
                   <template x-for="a in c.addons" :key="a.key">
@@ -735,7 +742,7 @@
       'groupSessionsByWeekday', 'slotLabel', 'classesReadLabel', 'classesForLayout', 'groupFromRow', 'groupKey',
       'groupLabel', 'newPair', 'pairProblem', 'pairCounts', 'lateStartWarning', 'removeOption', 'optionKey',
       'copyToForm', 'copyProblems', 'noSessionsWarning', 'showsSpecialAddon', 'addSpecialAddon', 'removeSpecialAddon',
-      'addCard', 'moveCard', 'SOLD_AS', 'soldAs', 'setSoldAs', 'classPickerGroups', 'classWhen', 'sharesPlacesNote',
+      'addCard', 'moveCard', 'SOLD_AS', 'soldAs', 'setSoldAs', 'setAllowSecondDay', 'classPickerGroups', 'classWhen', 'sharesPlacesNote',
       'inheritedFeeNote'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
@@ -976,6 +983,10 @@
 
         setSoldAsOf(c, value) {
           window.enrolmentSettingsLogic.setSoldAs(c, value);
+        },
+
+        setAllowSecondDayOf(c, on) {
+          window.enrolmentSettingsLogic.setAllowSecondDay(this.form.classes, c, on);
         },
 
         // The card's class picker: the loaded (or saved) classes by weekday, with days and times.

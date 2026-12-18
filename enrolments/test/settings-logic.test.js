@@ -126,14 +126,13 @@ describe('form ↔ term', () => {
       plan_one_id: '41',
       plan_two_id: '42',
       plans_start_on: '2027-01-19',
-      another_day_price_cents: null,
       non_refundable_fee_cents: 5000,
       classes: [
         {
           id: 'c1', display_name: 'Stone Monkeys', ages: null, description: null, sort_order: 0,
           invitation_only: false, non_refundable_fee_cents: null,
           class_name: 'Stone Monkeys', location_name: null, term_price_cents: 25000, two_session: false,
-          pairs: [],
+          another_day_price_cents: null, pairs: [],
           addons: [{
             id: 'a1', display_name: 'Team Development', class_name: 'Punks in the Gym', weekdays: ['Friday'],
             price_cents: 15050, invitation_only: true, non_refundable_fee_cents: 5000,
@@ -143,7 +142,7 @@ describe('form ↔ term', () => {
           id: 'c2', display_name: 'Team', ages: null, description: null, sort_order: 1,
           invitation_only: false, non_refundable_fee_cents: null,
           class_name: 'Team', location_name: null, term_price_cents: 48000, two_session: true,
-          addons: [],
+          another_day_price_cents: null, addons: [],
           pairs: [{
             id: 'p1',
             main: { class_name: 'Team', weekday: 'Tuesday', start_time: '17:30', location_name: 'Main' },

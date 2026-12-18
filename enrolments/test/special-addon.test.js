@@ -25,9 +25,9 @@ const TERM = {
   id: 't1', name: 'Term 2 2027', term_starts_on: '2027-05-28', term_ends_on: '2027-08-06',
   priority_opens_at: '2027-05-12T08:00', public_opens_at: '2027-05-19T08:00', enrolment_closes_at: '2027-06-09T21:00',
   hold_minutes: 30, waiver_url: 'https://urbanjungleirc.com/waiver', plan_one: null, plan_two: null,
-  another_day_price_cents: 10000,
   classes: [{
     id: 'o1', class_name: 'Stone Monkeys', display_name: 'Stone Monkeys', term_price_cents: 39500, two_session: false,
+    another_day_price_cents: 10000,
     pairs: [], addons: [{ id: 'a1', ...TEAM_DEV }],
   }],
 };
