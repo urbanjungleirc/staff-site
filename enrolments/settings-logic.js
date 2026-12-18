@@ -840,3 +840,129 @@ export function classPickerGroups(classes, current = '') {
   }
   return groups;
 }
+
+// ── Layout A (vouchers#189) ──────────────────────────────────────────────
+
+/** Typed dollars as a heading writes money: "$395", "$530.50"; null when not an amount. */
+const headingMoney = (text) => {
+  const cents = dollarsToCents(text);
+  return cents === null ? null : `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+};
+
+/**
+ * A class card's heading strip, read without opening the card: its name (the
+ * class's while unnamed), ages, how it is sold with its price, the second-day
+ * price when allowed, the special add-on's name, and whether it is by
+ * invitation. Each part null/'' when it does not apply.
+ */
+export function cardHeading(option) {
+  const pair = option?.two_session === true;
+  const price = headingMoney(option?.term_price);
+  const secondDay = !pair && option?.allow_second_day === true ? headingMoney(option.second_day_price) : null;
+  const addon = pair ? null : (option?.addons ?? [])[0];
+  const addonName = String(addon?.display_name ?? '').trim();
+  return {
+    name: String(option?.display_name ?? '').trim() || String(option?.class_name ?? '').trim() || 'New card',
+    ages: String(option?.ages ?? '').trim(),
+    sold: `${pair ? 'Fixed pair' : 'One day a week'} · ${price ?? 'no price yet'}`,
+    secondDay: secondDay ? `2nd day ${secondDay}` : null,
+    addon: addonName ? `+ ${addonName}${addon.invitation_only ? ' (invite)' : ''}` : null,
+    invitationOnly: option?.invitation_only === true,
+  };
+}
+
+/**
+ * The problem a card's heading strip names (amber, ⚠ in the section menu), in
+ * a few words, or null; the first found. Sessions, pairs and add-ons are
+ * judged against `classes` (layout classes) once there are any. The fuller
+ * wording stays inside the card and in the save's list.
+ */
+export function cardProblem(option, classes) {
+  if (!String(option?.class_name ?? '').trim()) return 'No Clubworx class chosen';
+  if (noSessionsWarning(option, classes)) return 'No Clubworx sessions this term';
+  if (dollarsToCents(option.term_price) === null) return 'No term price';
+  if (option.two_session === true) {
+    if (!(option.pairs ?? []).length) return 'No pairs yet';
+    if (option.pairs.some((p) => pairProblem(p, classes))) return 'A pair needs fixing';
+    return null;
+  }
+  if ((option.addons ?? []).some((a) => addonProblem(a, classes))) return 'The special add-on needs fixing';
+  return null;
+}
+
+/**
+ * A card's class's sessions this term as mini-cards — short weekday (the page
+ * sets it bold), start time, location — Monday to Sunday, then by start time.
+ * Empty for a class with none, or not in `classes`.
+ *
+ * @returns {{key: string, day: string, time: string, location: string|null}[]}
+ */
+export function sessionCards(className, classes) {
+  const c = (classes ?? []).find((x) => x.name === className);
+  return [...(c?.sessions ?? [])].sort(bySlot).map((s) => ({
+    key: `${s.weekday}|${s.start_time}|${s.location_name ?? ''}`,
+    day: String(s.weekday).slice(0, 3),
+    time: clock(s.start_time),
+    location: s.location_name ?? null,
+  }));
+}
+
+/** "2027-05-31" → "Mon 31 May", with " 2027" when `withYear`. */
+const shortDay = (day, withYear = false) => {
+  const [y, m, d] = day.split('-').map(Number);
+  return `${weekdayOf(day).slice(0, 3)} ${d} ${MONTHS[m - 1].slice(0, 3)}${withYear ? ` ${y}` : ''}`;
+};
+
+/**
+ * The term bar's status (vouchers#189): where enrolment stands at `now` (a
+ * Date; compared in Perth time) for the SAVED term — what parents see — and
+ * one line of its term dates and window dates, each in the tense `now` puts
+ * it in. `term` is the Worker's saved term, or null for one not yet saved.
+ *
+ * @returns {{label: string, tone: 'new'|'upcoming'|'open'|'closed', line: string}}
+ */
+export function termStatus(term, now = new Date()) {
+  if (!term) return { label: 'Not saved yet', tone: 'new', line: '' };
+  const here = new Date(now.getTime() + PERTH_OFFSET_MS).toISOString().slice(0, 16);
+  const priority = splitLocal(term.priority_opens_at);
+  const pub = splitLocal(term.public_opens_at);
+  const closes = splitLocal(term.enrolment_closes_at);
+  const passed = (local) => !!local && here >= local;
+  const [p, o, c] = [term.priority_opens_at, term.public_opens_at, term.enrolment_closes_at].map(passed);
+  const [label, tone] = c ? ['Closed', 'closed'] : o ? ['Enrolment open', 'open']
+    : p ? ['Priority enrolment open', 'open'] : ['Not open yet', 'upcoming'];
+
+  const parts = [];
+  if (isRealDay(term.term_starts_on) && isRealDay(term.term_ends_on)) {
+    const sameYear = term.term_starts_on.slice(0, 4) === term.term_ends_on.slice(0, 4);
+    parts.push(`${shortDay(term.term_starts_on, !sameYear)} – ${shortDay(term.term_ends_on, true)}`);
+  }
+  if (priority.date) parts.push(`Priority ${p ? 'opened' : 'opens'} ${shortDay(priority.date)}`);
+  if (pub.date) parts.push(`Public ${o ? 'opened' : 'opens'} ${shortDay(pub.date)}`);
+  if (closes.date) parts.push(`${c ? 'Closed' : 'Closes'} ${shortDay(closes.date)}`);
+  return { label, tone, line: parts.join(' · ') };
+}
+
+/** JSON with every object's keys sorted, so a card rebuilt by a spread reads the same. */
+const stableJson = (value) => JSON.stringify(value, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]]))
+  : v));
+
+/**
+ * The form as loaded or last saved (vouchers#189), to tell unsaved changes by
+ * and to Discard back to: a string, so later edits cannot reach it.
+ */
+export function formSnapshot(form) {
+  return stableJson(form);
+}
+
+/** Whether the form differs from `snapshot` — the unsaved-changes bar and the leave-page warning. False with no snapshot. */
+export function formChanged(form, snapshot) {
+  if (!snapshot) return false;
+  return stableJson(form) !== snapshot;
+}
+
+/** Discard: a fresh form as it was when `snapshot` was taken. */
+export function restoreForm(snapshot) {
+  return JSON.parse(snapshot);
+}
