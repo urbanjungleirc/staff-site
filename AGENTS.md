@@ -41,7 +41,7 @@ deposits.html           - group-booking deposits (#154): every row from
                           (unit tested); details in CLAUDE.md.
 enrolments/             - term-class enrolments, staff side (spec vouchers#143):
                           dashboard (index.html), term setup (settings.html) and
-                          current-student list (students.html). Their rules are in
+                          priority list (students.html). Their rules are in
                           dashboard-logic.js, settings-logic.js and
                           students-logic.js (unit tested, enrolments/package.json);
                           details in CLAUDE.md.

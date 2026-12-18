@@ -46,10 +46,10 @@ describe('the form filled from a copied term', () => {
       expect(form[f]).toEqual(blank[f]);
     }
     expect(form.another_day_price).toBe('100.00');
-    expect(form.classes.map((c) => [c.display_name, c.class_name, c.term_price, c.fee, c.sort_order, c.invitation_only]))
+    expect(form.classes.map((c) => [c.display_name, c.class_name, c.term_price, c.fee, c.invitation_only]))
       .toEqual([
-        ['Stone Monkeys', 'Stone Monkeys', '395.00', '40.00', '2', false],
-        ['Team', PUNKS, '530.00', '50.00', '4', true],
+        ['Stone Monkeys', 'Stone Monkeys', '395.00', '40.00', false],
+        ['Team', PUNKS, '530.00', '50.00', true],
       ]);
     expect(form.classes[0]).toMatchObject({ ages: '8–12 years', description: 'Climbing games', two_session: false });
     expect(form.classes[1].pairs.map((p) => [p.main, p.partner])).toEqual([[MON, WED], [TUE, THU]]);

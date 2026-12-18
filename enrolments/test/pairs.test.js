@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   termToForm,
   formToPayload,
-  toggleChosenClass,
+  addCard,
   groupSessionsByWeekday,
   groupFromRow,
   groupKey,
@@ -12,7 +12,6 @@ import {
   pairCounts,
   lateStartWarning,
   classesForLayout,
-  chosenInTimetableOrder,
 } from '../settings-logic.js';
 
 // A two-day enrolment option (e.g. Team) sells fixed PAIRS of session groups
@@ -67,7 +66,7 @@ describe('choosing a pair\'s sessions', () => {
   test('a new pair has neither session chosen; a new option has no pairs', () => {
     expect(newPair()).toMatchObject({ id: null, main: null, partner: null });
     expect(newPair().key).not.toBe(newPair().key);
-    expect(toggleChosenClass([], 'Team')[0].pairs).toEqual([]);
+    expect(addCard([])[0].pairs).toEqual([]);
   });
 });
 
@@ -167,9 +166,4 @@ describe('a saved term laid out without a Clubworx reload', () => {
     expect(classesForLayout(fresh, saved)).toBe(fresh);
   });
 
-  test('so chosen cards come out in timetable order from the saved groups', () => {
-    const chosen = [{ class_name: 'Wombats' }, { class_name: SHARED }];
-    const ordered = chosenInTimetableOrder(chosen, classesForLayout([], { saved_classes: CLASSES }));
-    expect(ordered.map((c) => c.class_name)).toEqual([SHARED, 'Wombats']);
-  });
 });

@@ -3,7 +3,7 @@ import {
   blankForm,
   termToForm,
   formToPayload,
-  toggleChosenClass,
+  addCard,
   newAddon,
   addonProblem,
   addonWeekdays,
@@ -68,7 +68,7 @@ describe('add-ons on the form', () => {
   });
 
   test('a new option has no add-ons; a new add-on starts blank with the $50 fee', () => {
-    expect(toggleChosenClass([], 'Wombats')[0].addons).toEqual([]);
+    expect(addCard([])[0].addons).toEqual([]);
     expect(newAddon()).toMatchObject({
       id: null, display_name: '', class_name: '', weekdays: [], price: '', invitation_only: false, fee: '50.00',
     });

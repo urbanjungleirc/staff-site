@@ -66,4 +66,10 @@ describe('tools.json', () => {
       ).toBe(true);
     }
   });
+
+  it('labels the enrolment students page "Priority list" (vouchers#181)', () => {
+    const items = readTools().entries.flatMap((e) => e.items ?? [e]);
+    const students = items.find((i) => i.path === 'enrolments/students.html');
+    expect(students?.buttonText).toBe('Priority list');
+  });
 });
