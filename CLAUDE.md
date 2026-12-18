@@ -384,8 +384,10 @@ deposits/logic.js       - the page's decisions, pure and unit tested: Perth
                           spelled here, not taken from Intl — ICU's en-AU short
                           month moved from "Sep" to "Sept" between releases.
 enrolments/              - term-class enrolments, staff side (spec vouchers#143):
-                          index.html is the dashboard (every order and enrolment of
-                          a term; search, status filters, CSV; Retry, Mark done
+                          index.html is the dashboard (a compact table, one row per
+                          child, vouchers#186; a row opens its actions and the
+                          family's other children; opens on Needs attention, else
+                          Paid; search, status filters, CSV; Retry, Mark done
                           (fixed by hand), resend confirmation, waiver received,
                           mark reviewed, admin-only order and line refunds), settings.html sets up a
                           term (windows, hold length, waiver link, enrolment
@@ -396,7 +398,9 @@ enrolments/              - term-class enrolments, staff side (spec vouchers#143)
                           (/v1/staff/enrolments/...) via the payments proxy. Own
                           test runner: enrolments/package.json (vitest).
 enrolments/dashboard-logic.js - the dashboard's decisions, pure and unit tested:
-                          badges and their tone, attention notes, which actions
+                          the child rows (childRows: orders -> one row per child
+                          with its lines and the family's other children), the
+                          opening chip, badges and their tone, attention notes, which actions
                           show (Retry / Mark done only on needs_follow_up, refund
                           only for can_refund + a paid order), the typed refund
                           confirmation, and the result texts. Also one child's
@@ -422,8 +426,9 @@ enrolments/settings-logic.js - term form <-> Worker body, pure and unit tested: 
                           Sold as one day / fixed pair; the class picker grouped
                           by weekday; the staff-only "Shares places with" note),
                           a two-day option's pairs of session groups, the
-                          term-wide "another day" price and each option's named
-                          add-ons; the late-start warning ("Plans start on"
+                          term-wide "another day" price and a one-day option's
+                          one special add-on (vouchers#185: at most one, its
+                          class from the card's class picker); the late-start warning ("Plans start on"
                           after the first class: sessions read on the page,
                           else saved, else the first day of term); and a new
                           term's copy of the latest term's options, pairs and

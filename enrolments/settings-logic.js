@@ -161,7 +161,8 @@ const classToForm = (c) => ({
   pairs: (c.pairs ?? []).map((p) => ({
     id: p.id ?? null, key: p.id ?? nextPairKey(), main: p.main ? { ...p.main } : null, partner: p.partner ? { ...p.partner } : null,
   })),
-  // A one-day option's named add-ons (vouchers#172), each with its saved id.
+  // A one-day option's special (named) add-on (vouchers#172, #185): a list of
+  // none or one, with its saved id.
   addons: (c.addons ?? []).map((a) => ({
     id: a.id ?? null,
     key: a.id ?? nextAddonKey(),
@@ -340,14 +341,15 @@ export function formToPayload(form) {
   };
 }
 
-/** An option's add-ons (vouchers#172) → the Worker's shape; what is wrong goes on `errors`, in words. */
+/**
+ * An option's special add-on (vouchers#172, #185) → the Worker's shape, a list
+ * of none or one; what is wrong goes on `errors`, in words.
+ */
 function addonsToPayload(label, addons, errors) {
-  const seen = new Set();
+  if (addons.length > 1) errors.push(`${label}: a card takes one special add-on — remove the others.`);
   return addons.map((a) => {
     const name = String(a.display_name ?? '').trim();
     if (!name) errors.push(`${label}: give each add-on a name.`);
-    else if (seen.has(name.toLowerCase())) errors.push(`${label}: "${name}" is the name of two add-ons — give each its own name.`);
-    seen.add(name.toLowerCase());
     const at = `${label}: ${name || 'an add-on'} —`;
     if (name && !String(a.class_name ?? '').trim()) errors.push(`${at} choose the Clubworx class it books.`);
     if (name && (a.weekdays ?? []).length === 0) errors.push(`${at} tick at least one weekday.`);
@@ -411,6 +413,21 @@ export function newAddon() {
     id: null, key: nextAddonKey(), display_name: '', class_name: '', weekdays: [], price: '',
     invitation_only: false, fee: NON_REFUNDABLE_FEE_DEFAULT,
   };
+}
+
+/** Whether a card shows its "Special add-on" section: one-day cards only (vouchers#185). */
+export const showsSpecialAddon = (option) => option?.two_session !== true;
+
+/** Give a one-day card its special add-on, blank; a card that has one keeps it (vouchers#185). */
+export function addSpecialAddon(option) {
+  if (!(option.addons ?? []).length) option.addons = [newAddon()];
+  return option;
+}
+
+/** Take a card's special add-on away (vouchers#185). */
+export function removeSpecialAddon(option) {
+  option.addons = [];
+  return option;
 }
 
 /** A card's stable key: the option's id, or the key it was given when added. */
@@ -728,32 +745,6 @@ export function lateStartWarning(form, savedClasses, readClasses) {
 // ── vouchers#178 ─────────────────────────────────────────────────────────
 
 const sessionWhen = (s) => `${s.weekday} ${clock(s.start_time)}`;
-
-/**
- * The add-on's "Clubworx class it books" choices for the combobox: one per
- * class, each with its days and start times sorted by weekday then time, the
- * classes by their first session. The add-on's own class stays first when the
- * list does not hold it, so a saved choice is never silently dropped.
- *
- * @returns {{name: string, when: string}[]}
- */
-export function addonClassChoices(classes, current) {
-  const list = (classes ?? []).map((c) => {
-    const sessions = [...(c.sessions ?? [])].sort(bySlot);
-    const when = [...new Set(sessions.map(sessionWhen))].join(' · ');
-    return { name: c.name, first: sessions[0], when: when || 'No sessions this term' };
-  });
-  list.sort((a, b) => {
-    if (a.first && b.first) return bySlot(a.first, b.first) || a.name.localeCompare(b.name);
-    if (a.first || b.first) return a.first ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  });
-  const out = list.map(({ name, when }) => ({ name, when }));
-  if (current && !out.some((c) => c.name === current)) {
-    out.unshift({ name: current, when: out.length ? 'Not in the sessions read for this term' : '' });
-  }
-  return out;
-}
 
 /**
  * An option whose Clubworx class has no sessions between the term dates, in

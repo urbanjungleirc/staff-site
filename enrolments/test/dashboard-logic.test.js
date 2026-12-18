@@ -22,6 +22,9 @@ import {
   refundCheck,
   refundResultText,
   clubworxWithdrawLines,
+  DEFAULT_STATUS,
+  openingStatus,
+  childRows,
 } from '../dashboard-logic.js';
 
 // The enrolments dashboard (enrolments/index.html) shows the Worker's view of a
@@ -31,11 +34,17 @@ import {
 const TERM = '00000000-0000-4000-8000-000000000001';
 
 describe('FILTERS', () => {
-  test('the spec\'s five plus all, in the order staff work through them', () => {
+  test('Needs attention, then Paid, then the rest; All last (vouchers#186)', () => {
     expect(FILTERS.map((f) => f.key)).toEqual([
-      'all', 'needs_follow_up', 'needs_review', 'waiver_outstanding', 'held', 'paid', 'refunded', 'invitation',
+      'needs_follow_up', 'paid', 'needs_review', 'waiver_outstanding', 'held', 'invitation', 'refunded', 'all',
     ]);
-    expect(FILTERS.find((f) => f.key === 'needs_follow_up').label).toBe('Needs follow-up');
+    // The Worker's needs_follow_up view: follow-ups and failed confirmations — all staff work.
+    expect(FILTERS.find((f) => f.key === 'needs_follow_up').label).toBe('Needs attention');
+  });
+
+  test('the default chip is Needs attention', () => {
+    expect(DEFAULT_STATUS).toBe('needs_follow_up');
+    expect(FILTERS.find((f) => f.key === DEFAULT_STATUS).label).toBe('Needs attention');
   });
 
   test('an Invitation only chip whose list and CSV ask the Worker for the invitation view (vouchers#182)', () => {
@@ -337,5 +346,93 @@ describe('splitOrders (vouchers#178)', () => {
     const { shown, unfinished } = splitOrders(orders, { query: 'smith' });
     expect(shown).toHaveLength(5);
     expect(unfinished).toEqual([]);
+  });
+});
+
+describe('openingStatus — opens on Needs attention, then Paid (vouchers#186)', () => {
+  test('Needs attention while any family needs it', () => {
+    expect(openingStatus({ needs_follow_up: 2, paid: 40 })).toBe('needs_follow_up');
+  });
+  test('Paid when nobody needs attention', () => {
+    expect(openingStatus({ needs_follow_up: 0, paid: 40 })).toBe('paid');
+    expect(openingStatus(undefined)).toBe('paid');
+  });
+});
+
+describe('childRows — one row per child (vouchers#186)', () => {
+  const tue = { weekday: 'Tuesday', start_time: '16:00' };
+  const fri = { weekday: 'Friday', start_time: '17:00' };
+  const sat = { weekday: 'Saturday', start_time: '09:00' };
+  const smith = {
+    id: 'o1', email: 'pat@example.com', status: 'paid', confirmation_failed: false,
+    enrolments: [
+      { id: 'e1', child_index: 0, child_name: 'Ava Smith', kind: 'primary', class_name: 'Stone Monkeys', sessions: [tue], price_cents: 42000, status: 'fulfilled' },
+      { id: 'e2', child_index: 1, child_name: 'Ben Smith', kind: 'primary', class_name: 'Wombats', sessions: [sat], price_cents: 30000, status: 'needs_follow_up', waiver_outstanding: true },
+      { id: 'e3', child_index: 0, child_name: 'Ava Smith', kind: 'second', class_name: 'Team Development', sessions: [fri], price_cents: 20000, status: 'fulfilled' },
+    ],
+  };
+  const jones = {
+    id: 'o2', email: 'sam@example.com', status: 'held',
+    enrolments: [
+      { id: 'e4', child_index: 0, child_name: 'Cy Jones', kind: 'primary', class_name: 'Team', sessions: [tue, fri], price_cents: 50000, status: 'held' },
+    ],
+  };
+
+  test('orders become one row per child, in order then child order, each carrying its lines and family', () => {
+    const rows = childRows([smith, jones]);
+    expect(rows.map((r) => [r.key, r.child_name, r.email])).toEqual([
+      ['o1:0', 'Ava Smith', 'pat@example.com'],
+      ['o1:1', 'Ben Smith', 'pat@example.com'],
+      ['o2:0', 'Cy Jones', 'sam@example.com'],
+    ]);
+    expect(rows[0].order).toBe(smith);
+    expect(rows[0].lines.map((e) => e.id)).toEqual(['e1', 'e3']);
+  });
+
+  test('option and day: each line\'s option with its days; price is the child\'s lines together', () => {
+    const [ava, ben, cy] = childRows([smith, jones]);
+    expect(ava.option).toBe('Stone Monkeys · Tue 4:00 pm + Team Development · Fri 5:00 pm');
+    expect(ava.price_cents).toBe(62000);
+    expect(ben.option).toBe('Wombats · Sat 9:00 am');
+    expect(cy.option).toBe('Team · Tue 4:00 pm, Fri 5:00 pm');
+  });
+
+  test('the status is the child\'s most urgent line', () => {
+    const [ava, ben, cy] = childRows([smith, jones]);
+    expect(ava.status).toBe('fulfilled');
+    expect(ben.status).toBe('needs_follow_up');
+    expect(cy.status).toBe('held');
+    const mixed = { id: 'o3', email: 'x@example.com', enrolments: [
+      { id: 'a', child_index: 0, child_name: 'Dee', kind: 'primary', class_name: 'Punks', sessions: [], price_cents: 1, status: 'refunded' },
+      { id: 'b', child_index: 0, child_name: 'Dee', kind: 'second', class_name: 'Punks', sessions: [], price_cents: 1, status: 'paid' },
+    ] };
+    expect(childRows([mixed])[0].status).toBe('paid');
+  });
+
+  test('the family\'s other children are attached, without the child itself', () => {
+    const [ava, ben, cy] = childRows([smith, jones]);
+    expect(ava.others).toEqual([{ key: 'o1:1', child_name: 'Ben Smith', option: 'Wombats · Sat 9:00 am', status: 'needs_follow_up' }]);
+    expect(ben.others.map((o) => o.child_name)).toEqual(['Ava Smith']);
+    expect(cy.others).toEqual([]);
+  });
+
+  test('flags a child row for a waiver, a new contact or an invitation on any of its lines', () => {
+    const [ava, ben] = childRows([smith, jones]);
+    expect(ben.waiver_outstanding).toBe(true);
+    expect(ava.waiver_outstanding).toBe(false);
+    expect(ava.needs_review).toBe(false);
+    const invited = { ...jones, enrolments: [{ ...jones.enrolments[0], invitation_acknowledged: true, needs_review: true }] };
+    const [cy] = childRows([invited]);
+    expect(cy.invitation_acknowledged).toBe(true);
+    expect(cy.needs_review).toBe(true);
+  });
+
+  test('a line without a child index groups by name; no orders, no rows', () => {
+    const old = { id: 'o9', email: 'z@example.com', enrolments: [
+      { id: 'a', child_name: 'Eve', kind: 'primary', class_name: 'Wombats', sessions: [], price_cents: 1, status: 'paid' },
+      { id: 'b', child_name: 'Eve', kind: 'second', class_name: 'Wombats', sessions: [], price_cents: 1, status: 'paid' },
+    ] };
+    expect(childRows([old]).map((r) => [r.key, r.lines.length, r.option])).toEqual([['o9:Eve', 2, 'Wombats + Wombats']]);
+    expect(childRows(null)).toEqual([]);
   });
 });
