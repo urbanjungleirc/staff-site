@@ -106,3 +106,105 @@ export function savedMessage(verb, fullName, lookup) {
       return { tone: 'warn', message: `${done}. No Clubworx contact key was found.` };
   }
 }
+
+// ── Source sessions (vouchers#211) ─────────────────────────────────────────
+// Staff tick the dated Clubworx sessions the import reads, from a short
+// window (kids are booked into every date of their term, so a week or two
+// covers everyone). The Worker lists them (GET …/import-sessions) and keeps
+// only ticked ids it finds in the window again.
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+  'August', 'September', 'October', 'November', 'December'];
+
+/** 'YYYY-MM-DD' → "Monday 31 May" (a calendar day, no clock involved). */
+export function sessionDayHeading(day) {
+  const at = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(at.getTime())) return String(day ?? '');
+  return `${WEEKDAYS[at.getUTCDay()]} ${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]}`;
+}
+
+/** The location filter's "everything" value, as on the settings page. */
+export const ALL_LOCATIONS = 'All';
+
+const atLocation = (sessions, location) => (sessions ?? [])
+  .filter((s) => !location || location === ALL_LOCATIONS || s.location_name === location);
+
+/**
+ * The listed sessions at `location`, grouped by day (earliest first) with a
+ * "Monday 31 May" heading, each day's sessions by start time.
+ */
+export function importSessionGroups(sessions, location) {
+  const byDate = new Map();
+  for (const s of atLocation(sessions, location)) {
+    if (!byDate.has(s.date)) byDate.set(s.date, []);
+    byDate.get(s.date).push(s);
+  }
+  return [...byDate.keys()].sort().map((date) => ({
+    date,
+    heading: sessionDayHeading(date),
+    sessions: byDate.get(date).sort((a, b) => String(a.start_time).localeCompare(String(b.start_time))),
+  }));
+}
+
+/** The location combobox: "All locations", then each location the list names. */
+export function importLocationChoices(sessions) {
+  const names = new Set((sessions ?? []).map((s) => s.location_name).filter(Boolean));
+  return [
+    { value: ALL_LOCATIONS, label: 'All locations' },
+    ...[...names].sort((a, b) => a.localeCompare(b)).map((n) => ({ value: n, label: n })),
+  ];
+}
+
+/** Tick or untick one session (ids, in the order ticked). */
+export function toggleTick(ticked, eventId) {
+  return ticked.includes(eventId) ? ticked.filter((id) => id !== eventId) : [...ticked, eventId];
+}
+
+/** Whether every one of `sessions` is ticked (never for none). */
+export function allTicked(ticked, sessions) {
+  return sessions.length > 0 && sessions.every((s) => ticked.includes(s.event_id));
+}
+
+/** "Tick all" for a day or for everything shown: ticks them, or unticks them when all already are. */
+export function tickAll(ticked, sessions) {
+  const ids = sessions.map((s) => s.event_id);
+  if (allTicked(ticked, sessions)) return ticked.filter((id) => !ids.includes(id));
+  return [...ticked, ...ids.filter((id) => !ticked.includes(id))];
+}
+
+/** The Worker takes at most this many ticked sessions per import. */
+export const MAX_IMPORT_SESSIONS = 80;
+
+export function tickedCountText(n) {
+  return n ? `${plural(n, 'session')} ticked.` : 'No sessions ticked.';
+}
+
+export function importButtonLabel(n) {
+  return `Import from ${plural(n, 'session')}`;
+}
+
+/** The window the page opens with: the last 7 days up to `today` ('YYYY-MM-DD', Perth). */
+export function defaultImportWindow(today) {
+  const at = new Date(`${today}T00:00:00Z`);
+  at.setUTCDate(at.getUTCDate() - 6);
+  return { from: at.toISOString().slice(0, 10), to: today };
+}
+
+/**
+ * The import's start body: the window the sessions were listed for and the
+ * ticked ids that list holds (a tick from an earlier list is dropped), or the
+ * reason it can't be sent.
+ */
+export function importStartBody(listedWindow, ticked, sessions) {
+  const listedIds = new Set((sessions ?? []).map((s) => s.event_id));
+  const eventIds = ticked.filter((id) => listedIds.has(id));
+  if (!eventIds.length) return { body: null, error: 'Tick at least one session to import from.' };
+  if (eventIds.length > MAX_IMPORT_SESSIONS) {
+    return {
+      body: null,
+      error: `Tick at most ${MAX_IMPORT_SESSIONS} sessions (${eventIds.length} ticked). A week or two of sessions covers everyone.`,
+    };
+  }
+  return { body: { from: listedWindow.from, to: listedWindow.to, event_ids: eventIds }, error: '' };
+}

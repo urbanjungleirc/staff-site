@@ -2,8 +2,9 @@
   Priority list — the list that decides who may enrol during a term's
   priority window.
 
-  vouchers#145, spec vouchers#143. Staff import the list from the current
-  term's Clubworx class bookings (preview, then confirm), add students by hand,
+  vouchers#145, spec vouchers#143. Staff import the list from the bookings of
+  Clubworx sessions they tick in a short window (vouchers#211; preview, then
+  confirm), add students by hand,
   and fix or remove the rows the import could not resolve. Everything is read
   from and saved to the uj-payments Worker (/v1/staff/enrolments/terms/:id/
   students…) through the portal's payments proxy; the Worker reads Clubworx
@@ -37,7 +38,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './students-logic.js?v=2';
+    import * as logic from './students-logic.js?v=3';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     import * as confirmDialog from './confirm-dialog.js?v=1';
@@ -110,6 +111,23 @@
       display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px;
       border: 1px solid rgba(31, 41, 55, 0.15); background: #fff; font-size: 0.72rem; color: var(--ink-secondary);
     }
+
+    /* The import's source sessions (vouchers#211): the settings page's tick, one row per dated session. */
+    .tick {
+      width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid rgba(31, 41, 55, 0.25);
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .tick.on { background: var(--uj); border-color: var(--uj); }
+    .tick svg { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .session-day { border-top: 1px solid var(--border-soft); padding-top: 10px; }
+    .session-day-title { font-size: 0.85rem; font-weight: 700; color: var(--ink-primary); }
+    .session-row {
+      display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+      padding: 7px 10px; border-radius: 10px; border: 1px solid transparent; font-size: 0.85rem; color: #1f2937;
+    }
+    .session-row:hover { background: rgba(139, 28, 35, 0.04); }
+    .session-row.on { border-color: rgba(139, 28, 35, 0.25); background: rgba(139, 28, 35, 0.06); }
+    .session-time { width: 3.2rem; flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--ink-secondary); }
 
     .student-table { width: 100%; font-size: 0.85rem; border-collapse: collapse; }
     .student-table th {
@@ -196,10 +214,11 @@
             <!-- ── Import from Clubworx ─────────────────────────────── -->
             <section class="panel">
               <h2 class="section-title">Import from Clubworx</h2>
+              <!-- vouchers#211: staff tick the source sessions; no class-name matching. -->
               <p class="section-note">
-                Reads who is booked into this term's classes
-                (<span x-text="classNames() || 'no classes chosen yet'"></span>)
-                during the term running now, then each family's email. It takes a few minutes; keep this page open.
+                Show the Clubworx sessions of a recent week (two weeks catch a one-off cancellation) and tick the ones
+                whose children belong on this list. Children are booked into every date of their term, so a week covers everyone.
+                The import reads who is booked into the ticked sessions, then each family's email. It takes a few minutes; keep this page open.
                 Nothing on the list changes until you confirm the preview.
               </p>
 
@@ -233,10 +252,67 @@
                     </div>
                   </div>
                 </template>
-                <button type="button" class="btn btn-primary" :disabled="importBusy" @click="startImport()">
-                  <span x-text="importRun && importRun.status === 'reading' ? 'Reading…' : 'Preview import'"></span>
+                <button type="button" class="btn btn-quiet" :disabled="sessionsBusy || importBusy" @click="listSessions()">
+                  <span x-text="sessionsBusy ? 'Reading…' : 'Show sessions'"></span>
                 </button>
               </div>
+
+              <p x-show="sessionsError" class="mt-3 text-sm px-3 py-2 rounded-lg bg-rose-50 text-rose-800" x-text="sessionsError"></p>
+
+              <template x-if="importSessions">
+                <div class="mt-4">
+                  <p x-show="sessionsTruncated" class="mb-3 text-sm px-3 py-2 rounded-lg bg-amber-50 text-amber-800">
+                    Clubworx has more sessions in these days than one read shows. Choose fewer days.
+                  </p>
+                  <p x-show="!importSessions.length" class="text-sm text-neutral-500">No Clubworx sessions in these days.</p>
+
+                  <div x-show="importSessions.length" class="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3">
+                    <!-- Like settings' location combobox (vouchers#193): All locations, then the locations the list names. -->
+                    <div class="combo w-44 shrink-0" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                      <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()" aria-label="Location the sessions show">
+                        <span x-text="locationLabel()"></span>
+                        <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                      </button>
+                      <div x-show="open" x-transition.origin.top x-cloak class="combo-menu" role="listbox" aria-label="Location">
+                        <template x-for="l in locationChoices()" :key="l.value">
+                          <button type="button" role="option" class="combo-option" :class="activeLocation() === l.value && 'active'"
+                            :aria-selected="(activeLocation() === l.value).toString()" @click="sessionLocation = l.value; open = false" x-text="l.label"></button>
+                        </template>
+                      </div>
+                    </div>
+                    <button type="button" class="btn btn-quiet btn-small" :disabled="!shownSessions().length" @click="tickAllOf(shownSessions())"
+                      x-text="allTickedOf(shownSessions()) ? 'Untick all shown' : 'Tick all shown'"></button>
+                    <span class="text-sm text-neutral-600" x-text="tickedText()"></span>
+                  </div>
+
+                  <div class="space-y-3">
+                    <template x-for="g in sessionGroups()" :key="g.date">
+                      <div class="session-day">
+                        <div class="flex items-center justify-between gap-3 mb-1">
+                          <h3 class="session-day-title" x-text="g.heading"></h3>
+                          <button type="button" class="btn btn-quiet btn-small" @click="tickAllOf(g.sessions)"
+                            x-text="allTickedOf(g.sessions) ? 'Untick all' : 'Tick all'"></button>
+                        </div>
+                        <template x-for="s in g.sessions" :key="s.event_id">
+                          <button type="button" class="session-row" :class="isTicked(s) && 'on'" :aria-pressed="isTicked(s).toString()" @click="toggleSession(s)">
+                            <span class="tick" :class="isTicked(s) && 'on'"><svg viewBox="0 0 24 24" x-show="isTicked(s)"><path d="M5 12l5 5 9-10"/></svg></span>
+                            <span class="session-time" x-text="s.start_time"></span>
+                            <span class="font-medium flex-1" x-text="s.class_name"></span>
+                            <span class="text-xs text-neutral-500" x-text="s.location_name"></span>
+                          </button>
+                        </template>
+                      </div>
+                    </template>
+                    <p x-show="importSessions.length && !sessionGroups().length" class="text-sm text-neutral-500">No sessions at this location in these days.</p>
+                  </div>
+
+                  <div class="mt-4">
+                    <button type="button" class="btn btn-primary" :disabled="importBusy || !tickedListed().length" @click="startImport()">
+                      <span x-text="importRun && importRun.status === 'reading' ? 'Reading…' : importLabel()"></span>
+                    </button>
+                  </div>
+                </div>
+              </template>
 
               <p x-show="importError" class="mt-3 text-sm px-3 py-2 rounded-lg bg-rose-50 text-rose-800" x-text="importError"></p>
 
@@ -392,7 +468,9 @@
     const BASE = '/v1/staff/enrolments';
 
     const REQUIRED_LOGIC = ['progressText', 'minutesLeft', 'pauseDelayMs', 'previewHeadline',
-      'validateStudentForm', 'studentToForm', 'problemsText', 'sourceLabel'];
+      'validateStudentForm', 'studentToForm', 'problemsText', 'sourceLabel',
+      'importSessionGroups', 'importLocationChoices', 'toggleTick', 'tickAll', 'allTicked',
+      'tickedCountText', 'importButtonLabel', 'defaultImportWindow', 'importStartBody'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -413,10 +491,19 @@
         listTone: 'ok',
 
         windowFields: [
-          { key: 'from', label: 'Current term: first day' },
-          { key: 'to', label: 'Current term: last day' },
+          { key: 'from', label: 'Sessions from' },
+          { key: 'to', label: 'Sessions to' },
         ],
         importWindow: { from: '', to: '' },
+        // The window's Clubworx sessions (vouchers#211): null until listed. The
+        // import is started with the window they were listed for.
+        importSessions: null,
+        sessionsWindow: null,
+        sessionsTruncated: false,
+        sessionsBusy: false,
+        sessionsError: '',
+        sessionLocation: 'All',
+        ticked: [],
         importRun: null,
         importBusy: false,
         importError: '',
@@ -490,13 +577,17 @@
           this.importRun = null;
           this.importError = '';
           this.importDone = '';
+          this.importSessions = null;
+          this.sessionsWindow = null;
+          this.sessionsError = '';
+          this.ticked = [];
+          if (!this.importWindow.from || !this.importWindow.to) {
+            const today = window.enrolmentCalendar.todayInPerth();
+            if (today) this.importWindow = window.enrolmentStudentsLogic.defaultImportWindow(today);
+          }
           this.listMessage = '';
           this.fixingId = null;
           await this.loadList();
-        },
-
-        classNames() {
-          return (this.term?.classes ?? []).map((c) => c.class_name).join(', ');
         },
 
         termPath() {
@@ -593,17 +684,94 @@
         },
 
         // ── Import ────────────────────────────────────────────────────
+        // The window's dated Clubworx sessions (vouchers#211), for staff to tick.
+        async listSessions() {
+          this.sessionsError = '';
+          const { from, to } = this.importWindow;
+          if (!from || !to) {
+            this.sessionsError = 'Choose the first and last day of the sessions to show.';
+            return;
+          }
+          this.sessionsBusy = true;
+          try {
+            const query = `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+            const res = await this.api(`${BASE}/terms/${encodeURIComponent(this.term.id)}/import-sessions?${query}`);
+            this.importSessions = res.sessions ?? [];
+            this.sessionsTruncated = !!res.truncated;
+            this.sessionsWindow = { from, to };
+            const listed = new Set(this.importSessions.map((s) => s.event_id));
+            this.ticked = this.ticked.filter((id) => listed.has(id));
+          } catch (e) {
+            this.sessionsError = `Could not read the sessions — ${this.why(e)}`;
+          } finally {
+            this.sessionsBusy = false;
+          }
+        },
+
+        locationChoices() {
+          return window.enrolmentStudentsLogic.importLocationChoices(this.importSessions);
+        },
+
+        // The location chosen, or All when the listed sessions no longer name it.
+        activeLocation() {
+          const all = window.enrolmentStudentsLogic.ALL_LOCATIONS;
+          return this.locationChoices().some((l) => l.value === this.sessionLocation) ? this.sessionLocation : all;
+        },
+
+        locationLabel() {
+          return this.locationChoices().find((l) => l.value === this.activeLocation()).label;
+        },
+
+        sessionGroups() {
+          return window.enrolmentStudentsLogic.importSessionGroups(this.importSessions, this.activeLocation());
+        },
+
+        shownSessions() {
+          return this.sessionGroups().flatMap((g) => g.sessions);
+        },
+
+        isTicked(s) {
+          return this.ticked.includes(s.event_id);
+        },
+
+        toggleSession(s) {
+          this.ticked = window.enrolmentStudentsLogic.toggleTick(this.ticked, s.event_id);
+        },
+
+        allTickedOf(sessions) {
+          return window.enrolmentStudentsLogic.allTicked(this.ticked, sessions);
+        },
+
+        tickAllOf(sessions) {
+          this.ticked = window.enrolmentStudentsLogic.tickAll(this.ticked, sessions);
+        },
+
+        // Ticked sessions still in the list (a location filter hides some; they stay ticked).
+        tickedListed() {
+          const listed = new Set((this.importSessions ?? []).map((s) => s.event_id));
+          return this.ticked.filter((id) => listed.has(id));
+        },
+
+        tickedText() {
+          return window.enrolmentStudentsLogic.tickedCountText(this.tickedListed().length);
+        },
+
+        importLabel() {
+          return window.enrolmentStudentsLogic.importButtonLabel(this.tickedListed().length);
+        },
+
         async startImport() {
           this.importError = '';
           this.importDone = '';
-          const { from, to } = this.importWindow;
-          if (!from || !to) {
-            this.importError = 'Choose the first and last day of the term running now — its class bookings are what the import reads.';
+          const { body, error } = window.enrolmentStudentsLogic.importStartBody(
+            this.sessionsWindow ?? {}, this.ticked, this.importSessions);
+          if (error) {
+            this.importError = error;
             return;
           }
           this.importBusy = true;
           try {
-            const res = await this.api(`${this.termPath()}/import`, { method: 'POST', body: { from, to } });
+            const res = await this.api(`${this.termPath()}/import`, { method: 'POST', body });
             this.importRun = res.import;
           } catch (e) {
             this.importBusy = false;
