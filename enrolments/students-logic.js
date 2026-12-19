@@ -182,6 +182,17 @@ export function keepShown(ticked, shown) {
   return ticked.filter((id) => ids.has(id));
 }
 
+/** One tick-all button per location the list shows: its sessions, locations A–Z. */
+export function locationTickGroups(shown) {
+  const by = new Map();
+  for (const s of shown) {
+    if (!s.location_name) continue;
+    if (!by.has(s.location_name)) by.set(s.location_name, []);
+    by.get(s.location_name).push(s);
+  }
+  return [...by.keys()].sort((a, b) => a.localeCompare(b)).map((location) => ({ location, sessions: by.get(location) }));
+}
+
 /** The Worker takes at most this many ticked sessions per import. */
 export const MAX_IMPORT_SESSIONS = 80;
 

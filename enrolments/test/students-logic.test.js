@@ -289,3 +289,26 @@ describe('keepShown — choosing a location unticks the sessions it hides', () =
     expect(html).toMatch(/importStartBody\([\s\S]{0,80}this\.shownSessions\(\)\)/);
   });
 });
+
+// Jiri, 19 Dec 2026: many sessions a week — tick or untick a whole location at once.
+describe('locationTickGroups — one tick-all button per location shown', () => {
+  test('each location once, alphabetical, with its sessions; no location left out', async () => {
+    const { locationTickGroups } = await import('../students-logic.js');
+    const a = session('1', '2027-05-31', '16:00', 'Squad', 'Squad Space');
+    const b = session('2', '2027-06-01', '16:00', 'Kids', 'Main gym');
+    const c = session('3', '2027-06-02', '17:00', 'Squad', 'Squad Space');
+    const d = session('4', '2027-06-02', '18:00', 'Open', null);
+    expect(locationTickGroups([a, b, c, d])).toEqual([
+      { location: 'Main gym', sessions: [b] },
+      { location: 'Squad Space', sessions: [a, c] },
+    ]);
+    expect(locationTickGroups([])).toEqual([]);
+  });
+
+  test('the page draws a button per location', async () => {
+    const { readFileSync } = await import('node:fs');
+    const html = readFileSync(new URL('../students.html', import.meta.url), 'utf8');
+    expect(html).toContain('x-for="lg in locationTickGroups()"');
+    expect(html).toContain('@click="tickAllOf(lg.sessions)"');
+  });
+});

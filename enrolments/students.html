@@ -38,7 +38,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './students-logic.js?v=4';
+    import * as logic from './students-logic.js?v=5';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     import * as confirmDialog from './confirm-dialog.js?v=1';
@@ -284,6 +284,13 @@
                       x-text="allTickedOf(shownSessions()) ? 'Untick all shown' : 'Tick all shown'"></button>
                     <span class="text-sm text-neutral-600" x-text="tickedText()"></span>
                   </div>
+                  <!-- Many sessions a week: tick or untick a whole location at once. -->
+                  <div class="flex flex-wrap gap-2 mb-3" x-show="locationTickGroups().length > 1">
+                    <template x-for="lg in locationTickGroups()" :key="lg.location">
+                      <button type="button" class="btn btn-quiet btn-small" @click="tickAllOf(lg.sessions)"
+                        x-text="(allTickedOf(lg.sessions) ? 'Untick all ' : 'Tick all ') + lg.location + ' (' + lg.sessions.length + ')'"></button>
+                    </template>
+                  </div>
 
                   <div class="space-y-3">
                     <template x-for="g in sessionGroups()" :key="g.date">
@@ -470,7 +477,7 @@
     const REQUIRED_LOGIC = ['progressText', 'minutesLeft', 'pauseDelayMs', 'previewHeadline',
       'validateStudentForm', 'studentToForm', 'problemsText', 'sourceLabel',
       'importSessionGroups', 'importLocationChoices', 'toggleTick', 'tickAll', 'allTicked',
-      'tickedCountText', 'importButtonLabel', 'keepShown', 'defaultImportWindow', 'importStartBody'];
+      'tickedCountText', 'importButtonLabel', 'keepShown', 'locationTickGroups', 'defaultImportWindow', 'importStartBody'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -734,6 +741,10 @@
 
         shownSessions() {
           return this.sessionGroups().flatMap((g) => g.sessions);
+        },
+
+        locationTickGroups() {
+          return window.enrolmentStudentsLogic.locationTickGroups(this.shownSessions());
         },
 
         isTicked(s) {
