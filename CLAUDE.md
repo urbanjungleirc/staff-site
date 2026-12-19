@@ -451,8 +451,10 @@ enrolments/settings-logic.js - term form <-> Worker body, pure and unit tested: 
                           asks in the portal confirm box.
 enrolments/students-logic.js - the priority list's rules, pure and unit
                           tested: import progress, time left and pause between
-                          steps, the preview headline, manual-row checks, and the
-                          source label (import / manual).
+                          steps, the preview headline, manual-row checks, the
+                          source label (import / manual), and the import's
+                          source sessions (vouchers#211: grouped by day,
+                          location filter, ticks, start body).
 vouchers/               - voucher management portal (auth = Cloudflare Access)
 vouchers/stats.html     - voucher analytics: revenue, liability, redemption, product mix, email delivery
 vouchers/unsubscribes.html - who is not receiving automatic voucher emails, and why

@@ -9,6 +9,16 @@ import {
   problemsText,
   sourceLabel,
   savedMessage,
+  sessionDayHeading,
+  importSessionGroups,
+  importLocationChoices,
+  toggleTick,
+  tickAll,
+  allTicked,
+  tickedCountText,
+  importButtonLabel,
+  defaultImportWindow,
+  importStartBody,
 } from '../students-logic.js';
 
 // The priority-list page (enrolments/students.html) drives the Worker's
@@ -128,5 +138,177 @@ describe('savedMessage — the lookup result, coloured by severity', () => {
   test('an unknown result still says the row was saved, amber', () => {
     expect(savedMessage('added', 'Leo Smith', { result: 'something_new' }))
       .toEqual({ tone: 'warn', message: 'Added Leo Smith. No Clubworx contact key was found.' });
+  });
+});
+
+// vouchers#211: staff pick the import's source sessions — a short window's
+// dated Clubworx sessions, grouped by day, filtered by location, ticked.
+describe('sessionDayHeading', () => {
+  test('a day reads as weekday, day and month', () => {
+    expect(sessionDayHeading('2027-05-31')).toBe('Monday 31 May');
+    expect(sessionDayHeading('2026-12-06')).toBe('Sunday 6 December');
+  });
+});
+
+const session = (event_id, date, start_time, class_name, location_name = 'Main gym') =>
+  ({ event_id, date, weekday: '', start_time, end_time: '', class_name, location_name });
+
+describe('importSessionGroups — by day, earliest first, at the location chosen', () => {
+  const sessions = [
+    session('e3', '2027-06-01', '16:00', 'Junior Squad'),
+    session('e2', '2027-05-31', '17:30', 'Youth Squad', 'Boulder room'),
+    session('e1', '2027-05-31', '09:15', 'Little Climbers'),
+    session('e4', '2027-06-01', '08:00', 'Little Climbers', 'Boulder room'),
+  ];
+
+  test('one group per day with its heading, sessions sorted by start time', () => {
+    const groups = importSessionGroups(sessions, 'All');
+    expect(groups.map((g) => [g.date, g.heading, g.sessions.map((s) => s.event_id)])).toEqual([
+      ['2027-05-31', 'Monday 31 May', ['e1', 'e2']],
+      ['2027-06-01', 'Tuesday 1 June', ['e4', 'e3']],
+    ]);
+  });
+
+  test('a location keeps only its sessions, and drops days left empty', () => {
+    const groups = importSessionGroups(sessions, 'Main gym');
+    expect(groups.map((g) => [g.date, g.sessions.map((s) => s.event_id)])).toEqual([
+      ['2027-05-31', ['e1']],
+      ['2027-06-01', ['e3']],
+    ]);
+    expect(importSessionGroups([session('e9', '2027-05-31', '10:00', 'X', 'Boulder room')], 'Main gym')).toEqual([]);
+  });
+
+  test('nothing listed yet is no groups', () => {
+    expect(importSessionGroups(null, 'All')).toEqual([]);
+  });
+});
+
+describe('importLocationChoices — All locations, then the ones the list names', () => {
+  test('each location once, alphabetical, after All locations', () => {
+    expect(importLocationChoices([
+      session('a', '2027-05-31', '09:00', 'X', 'Main gym'),
+      session('b', '2027-05-31', '10:00', 'X', 'Boulder room'),
+      session('c', '2027-06-01', '09:00', 'X', 'Main gym'),
+      session('d', '2027-06-01', '11:00', 'X', ''),
+    ])).toEqual([
+      { value: 'All', label: 'All locations' },
+      { value: 'Boulder room', label: 'Boulder room' },
+      { value: 'Main gym', label: 'Main gym' },
+    ]);
+  });
+
+  test('no list is just All locations', () => {
+    expect(importLocationChoices(undefined)).toEqual([{ value: 'All', label: 'All locations' }]);
+  });
+});
+
+describe('ticking sessions', () => {
+  const day = [session('e1', '2027-05-31', '09:00', 'X'), session('e2', '2027-05-31', '10:00', 'Y')];
+
+  test('a tick toggles one session and leaves the rest', () => {
+    expect(toggleTick(['e5'], 'e1')).toEqual(['e5', 'e1']);
+    expect(toggleTick(['e5', 'e1'], 'e1')).toEqual(['e5']);
+  });
+
+  test('Tick all ticks every session given, keeping ticks elsewhere, once each', () => {
+    expect(tickAll(['e9', 'e2'], day)).toEqual(['e9', 'e2', 'e1']);
+    expect(allTicked(['e9', 'e2'], day)).toBe(false);
+  });
+
+  test('when they are all ticked already, it unticks them and only them', () => {
+    expect(allTicked(['e1', 'e9', 'e2'], day)).toBe(true);
+    expect(tickAll(['e1', 'e9', 'e2'], day)).toEqual(['e9']);
+  });
+
+  test('an empty list is never "all ticked"', () => {
+    expect(allTicked(['e1'], [])).toBe(false);
+  });
+});
+
+describe('the ticked count and the button', () => {
+  test('count reads in words', () => {
+    expect(tickedCountText(0)).toBe('No sessions ticked.');
+    expect(tickedCountText(1)).toBe('1 session ticked.');
+    expect(tickedCountText(12)).toBe('12 sessions ticked.');
+  });
+
+  test('the button names how many sessions it imports from', () => {
+    expect(importButtonLabel(1)).toBe('Import from 1 session');
+    expect(importButtonLabel(5)).toBe('Import from 5 sessions');
+  });
+});
+
+describe('defaultImportWindow — the last 7 days up to today', () => {
+  test('today and the six days before it', () => {
+    expect(defaultImportWindow('2027-06-03')).toEqual({ from: '2027-05-28', to: '2027-06-03' });
+    expect(defaultImportWindow('2027-01-02')).toEqual({ from: '2026-12-27', to: '2027-01-02' });
+  });
+});
+
+describe('importStartBody — what POST …/import gets', () => {
+  const listed = [session('e1', '2027-05-31', '09:00', 'X'), session('e2', '2027-05-31', '10:00', 'Y')];
+  const window = { from: '2027-05-28', to: '2027-06-03' };
+
+  test('the listed window and the ticked ids it listed — no class names', () => {
+    expect(importStartBody(window, ['e2', 'e1'], listed)).toEqual({
+      body: { from: '2027-05-28', to: '2027-06-03', event_ids: ['e2', 'e1'] },
+      error: '',
+    });
+  });
+
+  test('a tick left from an earlier list is not sent', () => {
+    expect(importStartBody(window, ['e1', 'old'], listed).body.event_ids).toEqual(['e1']);
+  });
+
+  test('nothing ticked is refused with a reason', () => {
+    expect(importStartBody(window, [], listed)).toEqual({ body: null, error: 'Tick at least one session to import from.' });
+  });
+
+  test('more than 80 is refused, as the Worker would', () => {
+    const many = Array.from({ length: 81 }, (_, i) => session(`e${i}`, '2027-05-31', '09:00', 'X'));
+    const out = importStartBody(window, many.map((s) => s.event_id), many);
+    expect(out.body).toBeNull();
+    expect(out.error).toBe('Tick at most 80 sessions (81 ticked). A week or two of sessions covers everyone.');
+  });
+});
+
+// Jiri, 19 Dec 2026: a session the location filter hides must never be imported.
+describe('keepShown — choosing a location unticks the sessions it hides', () => {
+  test('keeps only ticks still shown, in tick order', async () => {
+    const { keepShown } = await import('../students-logic.js');
+    const shown = [session('2', '2027-05-31', '16:00', 'Squad'), session('3', '2027-05-31', '17:00', 'Squad')];
+    expect(keepShown(['3', '1', '2'], shown)).toEqual(['3', '2']);
+    expect(keepShown(['1'], [])).toEqual([]);
+  });
+
+  test('the page unticks on a location change and imports only shown sessions', async () => {
+    const { readFileSync } = await import('node:fs');
+    const html = readFileSync(new URL('../students.html', import.meta.url), 'utf8');
+    expect(html).toContain('@click="chooseLocation(l.value); open = false"');
+    expect(html).toMatch(/chooseLocation\(value\)[\s\S]*keepShown/);
+    expect(html).toMatch(/importStartBody\([\s\S]{0,80}this\.shownSessions\(\)\)/);
+  });
+});
+
+// Jiri, 19 Dec 2026: many sessions a week — tick or untick a whole location at once.
+describe('locationTickGroups — one tick-all button per location shown', () => {
+  test('each location once, alphabetical, with its sessions; no location left out', async () => {
+    const { locationTickGroups } = await import('../students-logic.js');
+    const a = session('1', '2027-05-31', '16:00', 'Squad', 'Squad Space');
+    const b = session('2', '2027-06-01', '16:00', 'Kids', 'Main gym');
+    const c = session('3', '2027-06-02', '17:00', 'Squad', 'Squad Space');
+    const d = session('4', '2027-06-02', '18:00', 'Open', null);
+    expect(locationTickGroups([a, b, c, d])).toEqual([
+      { location: 'Main gym', sessions: [b] },
+      { location: 'Squad Space', sessions: [a, c] },
+    ]);
+    expect(locationTickGroups([])).toEqual([]);
+  });
+
+  test('the page draws a button per location', async () => {
+    const { readFileSync } = await import('node:fs');
+    const html = readFileSync(new URL('../students.html', import.meta.url), 'utf8');
+    expect(html).toContain('x-for="lg in locationTickGroups()"');
+    expect(html).toContain('@click="tickAllOf(lg.sessions)"');
   });
 });
