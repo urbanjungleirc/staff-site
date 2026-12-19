@@ -402,7 +402,9 @@ enrolments/dashboard-logic.js - the dashboard's decisions, pure and unit tested:
                           with its lines and the family's other children, all
                           of them from the order's unfiltered `family`), the
                           opening chip, badges and their tone, attention notes, which actions
-                          show (Retry / Mark done only on needs_follow_up, refund
+                          show (Retry / Mark done only on needs_follow_up, and never while a
+                          child waits for Choose Clubworx profile — needsProfile, ADR 0022 in
+                          the hub: the candidates' labels, confirm and result texts; refund
                           only for can_refund + a paid order), the typed refund
                           confirmation, and the result texts. Also one child's
                           line refund (vouchers#174): the confirm sentence from
@@ -627,6 +629,14 @@ Two things to know before changing any of this:
   `/v1/staff/`). It must never relay `/v1/checkout/sessions`, or it becomes an
   open relay for creating Stripe sessions. It also forwards `X-Manager-Secret`,
   the second factor on cancel/restore.
+- **Writes must come from the staff site itself** (`writeRefusal`, vouchers#219):
+  every method other than GET/HEAD/OPTIONS needs `Sec-Fetch-Site: same-origin`
+  (or, with no such header, an `Origin` equal to this host), and a body must be
+  `application/json` — the image upload (POST `/v1/staff/images/:role`, image
+  bytes) is the one exception; a write with no body carries no Content-Type.
+  Access's cookie rides on any request to this host, so without this a page on
+  another site could make a signed-in staff browser write. A new non-JSON write
+  needs its own exception here, or it answers 403.
 
 `X-Staff-Secret` survives only for localhost dev and as a break-glass path. A
 present-but-invalid JWT fails closed rather than falling back to it.
