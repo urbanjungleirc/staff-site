@@ -548,15 +548,40 @@ export function secondDayPreview(option) {
 const andList = (names) => (names.length < 2 ? names.join('')
   : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
+const trimmedGroup = (g) => ({ ...g, class_name: String(g?.class_name ?? '').trim() });
+
 /**
- * The staff-only note on a card whose Clubworx class another option in the
- * term also uses — they share its places — or null. Never sent to parents.
+ * The session groups a card sells, for "Shares places with" (vouchers#202):
+ * a two-day card's pair groups; a one-day card's nominated sessions. A one-day
+ * card without a nominated list yet (not loaded, or a new card) sells every
+ * group of its class, as the Worker defaults it: `{ wholeClass }`.
+ */
+function placesOf(option) {
+  if (option?.two_session) {
+    const groups = (option.pairs ?? []).flatMap((p) => [p.main, p.partner]).filter(Boolean);
+    return { groups: groups.map(trimmedGroup) };
+  }
+  if (Array.isArray(option?.nominated_sessions)) return { groups: option.nominated_sessions.map(trimmedGroup) };
+  return { wholeClass: String(option?.class_name ?? '').trim() };
+}
+
+function sharePlaces(a, b) {
+  if (a.wholeClass !== undefined && b.wholeClass !== undefined) return a.wholeClass !== '' && a.wholeClass === b.wholeClass;
+  if (a.wholeClass !== undefined) return a.wholeClass !== '' && b.groups.some((g) => g.class_name === a.wholeClass);
+  if (b.wholeClass !== undefined) return sharePlaces(b, a);
+  const keys = new Set(a.groups.map(groupKey));
+  return b.groups.some((g) => keys.has(groupKey(g)));
+}
+
+/**
+ * The staff-only note on a card that has a session group in common with
+ * another option in the term — they share its places (vouchers#202; a class
+ * in common is not enough) — or null. Never sent to parents.
  */
 export function sharesPlacesNote(options, option) {
-  const name = String(option?.class_name ?? '').trim();
-  if (!name) return null;
+  const mine = placesOf(option);
   const others = (options ?? [])
-    .filter((o) => o !== option && String(o.class_name ?? '').trim() === name)
+    .filter((o) => o !== option && sharePlaces(mine, placesOf(o)))
     .map((o) => String(o.display_name ?? '').trim() || o.class_name);
   return others.length ? `Shares places with ${andList(others)}` : null;
 }
