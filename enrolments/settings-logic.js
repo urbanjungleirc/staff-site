@@ -594,8 +594,27 @@ export function slotLabel(session) {
   return [clock(session.start_time), session.location_name].filter(Boolean).join(' · ');
 }
 
-/** The chip that shows every location; the default. */
+/** The location choice that shows every location; the default. */
 export const ALL_LOCATIONS = 'All';
+
+/**
+ * The location combobox's choices (vouchers#193): "All locations" first — the
+ * default, every session shown — then each location the sessions read name,
+ * A–Z. Read from the sessions, never a room name written here, so a room
+ * renamed in Clubworx needs no code change.
+ *
+ * @returns {{value: string, label: string}[]}
+ */
+export function locationChoices(classes) {
+  const names = new Set();
+  for (const c of classes ?? []) {
+    for (const s of c.sessions ?? []) if (s.location_name) names.add(s.location_name);
+  }
+  return [
+    { value: ALL_LOCATIONS, label: 'All locations' },
+    ...[...names].sort((a, b) => a.localeCompare(b)).map((n) => ({ value: n, label: n })),
+  ];
+}
 
 /**
  * The class list to lay out: what was just read from Clubworx, or — when this
@@ -830,18 +849,25 @@ export function classWhen(name, classes) {
  * last. The card's own class leads, under "Saved choice", when the list does
  * not hold it, so a saved choice is never silently dropped.
  *
+ * `location` (null or ALL_LOCATIONS for every location; vouchers#193) keeps
+ * only the sessions there: a class is listed under the days it runs at that
+ * location, and classes with no sessions there are left out. Each entry still
+ * reads with all its days and times.
+ *
  * @returns {{weekday: string, classes: {name: string, when: string}[]}[]}
  */
-export function classPickerGroups(classes, current = '') {
+export function classPickerGroups(classes, current = '', location = null) {
+  if (location === ALL_LOCATIONS) location = null;
   const byDay = new Map();
   const idle = [];
   for (const c of classes ?? []) {
     const when = classWhen(c.name, classes);
     if (!c.sessions?.length) {
-      idle.push({ name: c.name, when: 'No sessions this term' });
+      if (!location) idle.push({ name: c.name, when: 'No sessions this term' });
       continue;
     }
     for (const s of c.sessions) {
+      if (location && (s.location_name ?? null) !== location) continue;
       const day = byDay.get(s.weekday) ?? new Map();
       const seen = day.get(c.name);
       if (!seen || String(s.start_time) < String(seen.start_time)) day.set(c.name, { name: c.name, when, start_time: s.start_time });

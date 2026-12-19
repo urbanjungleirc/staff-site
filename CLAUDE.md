@@ -441,7 +441,12 @@ enrolments/settings-logic.js - term form <-> Worker body, pure and unit tested: 
                           dates in Perth time (termStatus), and the
                           unsaved-changes comparison behind the sticky bar,
                           the leave-page warning and Discard (formSnapshot,
-                          formChanged, restoreForm). The page shows one card
+                          formChanged, restoreForm); the location combobox's
+                          choices (vouchers#193) —
+                          "All locations" (default) then the locations the
+                          sessions name, never a hard-coded room
+                          (locationChoices) — narrowing the class and pair
+                          pickers (classPickerGroups, groupSessionsByWeekday). The page shows one card
                           open at a time; switching term with unsaved changes
                           asks in the portal confirm box.
 enrolments/students-logic.js - the priority list's rules, pure and unit
