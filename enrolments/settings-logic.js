@@ -196,7 +196,14 @@ const classToForm = (c) => ({
     invitation_only: a.invitation_only === true,
     fee: centsToDollars(a.non_refundable_fee_cents), // '' = the term's (vouchers#184)
   })),
+  // A one-day option's nominated session groups (vouchers#200), staff's order;
+  // null when the read has none, so the save leaves the Worker's default.
+  nominated_sessions: nominatedToForm(c),
 });
+
+const nominatedToForm = (c) => (c.two_session === true || !Array.isArray(c.nominated_sessions)
+  ? null
+  : c.nominated_sessions.map(groupFromRow));
 
 /** A saved term (Worker shape) → the form. */
 export function termToForm(term) {
@@ -330,6 +337,7 @@ export function formToPayload(form) {
       another_day_price_cents: anotherDay,
       pairs: pairs.map((p) => ({ ...(p.id ? { id: p.id } : {}), main: { ...p.main }, partner: { ...p.partner } })),
       addons,
+      ...nominatedToPayload(c),
     };
   });
 
@@ -367,6 +375,16 @@ export function formToPayload(form) {
       classes,
     },
   };
+}
+
+/**
+ * A one-day card's nominated sessions (vouchers#200) → `{nominated_sessions}`,
+ * empty included (the Worker refuses it, naming the card); nothing for a
+ * two-day card or one read without a set (the Worker then keeps its default).
+ */
+function nominatedToPayload(c) {
+  if (c.two_session === true || !Array.isArray(c.nominated_sessions)) return {};
+  return { nominated_sessions: c.nominated_sessions.map(groupFromRow) };
 }
 
 /**
@@ -419,6 +437,7 @@ function newOption(className, displayName) {
     second_day_price: '',
     pairs: [],
     addons: [],
+    nominated_sessions: [], // a one-day card's session groups (vouchers#200)
   };
 }
 
@@ -625,6 +644,51 @@ export function locationChoices(classes) {
 export function classesForLayout(clubworxClasses, savedTerm) {
   if (clubworxClasses?.length) return clubworxClasses;
   return savedTerm?.saved_classes ?? [];
+}
+
+// ── A one-day card's nominated sessions (vouchers#200) ───────────────────
+
+/** Whether `group` (a picker row or a session group) is among the card's nominated sessions. */
+export function isNominated(option, group) {
+  const key = groupKey(groupFromRow(group));
+  return (option?.nominated_sessions ?? []).some((g) => groupKey(g) === key);
+}
+
+/**
+ * The card with `row` (a picker row) nominated, or un-nominated when it already
+ * was; the others stay. The card's class (its starting class) follows its first
+ * nominated session, and is kept when none is left.
+ */
+export function toggleNominatedSession(option, row) {
+  const group = groupFromRow(row);
+  const current = option.nominated_sessions ?? [];
+  const nominated = isNominated(option, group)
+    ? current.filter((g) => groupKey(g) !== groupKey(group))
+    : [...current, group];
+  return { ...option, nominated_sessions: nominated, class_name: nominated[0]?.class_name ?? option.class_name };
+}
+
+/** The card's nominated sessions as mini-cards, staff's order, each with its class (listed under the picker). */
+export function nominatedSessionCards(option) {
+  return (option?.nominated_sessions ?? []).map((g) => ({
+    key: groupKey(g),
+    day: String(g.weekday).slice(0, 3),
+    time: clock(g.start_time),
+    location: g.location_name ?? null,
+    class_name: g.class_name,
+  }));
+}
+
+/**
+ * The one-day card's session picker: every class's session groups by weekday
+ * (groupSessionsByWeekday), narrowed by `location` (vouchers#193), each row
+ * marked `nominated` when the card offers it.
+ */
+export function nominatedPickerGroups(classes, option, location = null) {
+  return groupSessionsByWeekday(classes, { location }).map((day) => ({
+    ...day,
+    sessions: day.sessions.map((s) => ({ ...s, nominated: isNominated(option, s) })),
+  }));
 }
 
 // ── Pairs of a two-day option (vouchers#171) ─────────────────────────────
