@@ -138,13 +138,13 @@ describe('a new card', () => {
     expect(addCard([])[0].key).not.toBe(card.key);
   });
 
-  test('cannot be saved until its Clubworx class is chosen', () => {
+  test('cannot be saved until its sessions are picked', () => {
     const form = termToForm(SAVED);
     form.classes = addCard(form.classes);
     form.classes[4].term_price = '100';
-    expect(formToPayload(form).errors).toEqual(['A new option: choose its Clubworx class.']);
+    expect(formToPayload(form).errors).toEqual(['A new option: pick at least one session.']);
     form.classes[4].display_name = 'Squad';
-    expect(formToPayload(form).errors).toEqual(['Squad: choose its Clubworx class.']);
+    expect(formToPayload(form).errors).toEqual(['Squad: pick at least one session.']);
   });
 
   test('two cards may pick the same class: they become two options on it', () => {

@@ -47,11 +47,14 @@ describe('clicking a session in the picker', () => {
     expect(card.nominated_sessions).toEqual([MON, FRI]);
   });
 
-  test('removing the starting class’s sessions moves the card to the first one left', () => {
+  test('once the card has a class, picking or removing sessions never changes it', () => {
     let card = toggleNominatedSession(blankCard(), MON);
     card = toggleNominatedSession(card, WED);
     card = toggleNominatedSession(card, MON);
-    expect(card.class_name).toBe(PUNKS_ALT);
+    expect(card.class_name).toBe(PUNKS);
+    card = toggleNominatedSession(card, WED);
+    expect(card.class_name).toBe(PUNKS);
+    expect(toggleNominatedSession({ ...blankCard(), class_name: 'Adult Intro' }, WED).class_name).toBe('Adult Intro');
   });
 
   test('a picker row’s extra fields are not kept on the card', () => {
@@ -155,12 +158,19 @@ describe('saving and reading back the nominated sessions', () => {
     expect(formToPayload(termToForm(SAVED)).payload.classes[0].nominated_sessions).toEqual([FRI, MON]);
   });
 
-  test('a one-day card with nothing nominated sends an empty set, for the Worker to refuse', () => {
+  test('a one-day card with every session clicked off cannot be saved: pick at least one session', () => {
     const form = termToForm(SAVED);
     form.classes[0] = toggleNominatedSession(toggleNominatedSession(form.classes[0], FRI), MON);
+    expect(formToPayload(form).errors).toEqual(['Punks: pick at least one session.']);
+  });
+
+  test('a card read with no stored set (its parents see every session of its class) sends none, so the Worker keeps that', () => {
+    const none = { ...SAVED, classes: [{ ...SAVED.classes[0], nominated_sessions: [] }] };
+    const form = termToForm(none);
+    expect(form.classes[0].nominated_sessions).toBeNull();
     const { payload, errors } = formToPayload(form);
     expect(errors).toEqual([]);
-    expect(payload.classes[0].nominated_sessions).toEqual([]);
+    expect(payload.classes[0]).not.toHaveProperty('nominated_sessions');
   });
 
   test('a two-day card sends no nominated sessions (it sells pairs)', () => {

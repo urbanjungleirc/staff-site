@@ -199,13 +199,9 @@ const classToForm = (c) => ({
     fee: centsToDollars(a.non_refundable_fee_cents), // '' = the term's (vouchers#184)
   })),
   // A one-day option's nominated session groups (vouchers#200), staff's order;
-  // null when the read has none, so the save leaves the Worker's default.
-  nominated_sessions: nominatedToForm(c),
+  // null when the read has none, so the save leaves the option's stored set.
+  nominated_sessions: nominatedGroups(c),
 });
-
-const nominatedToForm = (c) => (c.two_session === true || !Array.isArray(c.nominated_sessions)
-  ? null
-  : c.nominated_sessions.map(groupFromRow));
 
 /** A saved term (Worker shape) → the form. */
 export function termToForm(term) {
@@ -304,7 +300,10 @@ export function formToPayload(form) {
   const classes = form.classes.map((c, position) => {
     const displayName = String(c.display_name ?? '').trim() || c.class_name;
     const label = displayName || 'A new option';
-    if (!String(c.class_name ?? '').trim()) errors.push(`${label}: choose its Clubworx class.`);
+    if (!c.two_session && (Array.isArray(c.nominated_sessions) ? !c.nominated_sessions.length : !String(c.class_name ?? '').trim())) {
+      // A one-day card offers its picked sessions (vouchers#200); the Worker refuses none, in these words.
+      errors.push(`${label}: pick at least one session.`);
+    } else if (!String(c.class_name ?? '').trim()) errors.push(`${label}: choose its Clubworx class.`);
     const price = dollarsToCents(c.term_price);
     if (price === null) errors.push(`${label}: enter the term price in dollars.`);
     const pairs = c.two_session ? (c.pairs ?? []) : [];
@@ -381,13 +380,23 @@ export function formToPayload(form) {
 }
 
 /**
- * A one-day card's nominated sessions (vouchers#200) → `{nominated_sessions}`,
- * empty included (the Worker refuses it, naming the card); nothing for a
- * two-day card or one read without a set (the Worker then keeps its default).
+ * A one-day card's nominated sessions (vouchers#200) as session groups, or null:
+ * a two-day card, or one with no set (read with none stored, or never picked).
+ * The form keeps an empty set once every pick is clicked off.
+ */
+function nominatedGroups(c, { keepEmpty = false } = {}) {
+  if (c.two_session === true || !Array.isArray(c.nominated_sessions)) return null;
+  if (!keepEmpty && c.nominated_sessions.length === 0) return null;
+  return c.nominated_sessions.map(groupFromRow);
+}
+
+/**
+ * A one-day card's nominated sessions → `{nominated_sessions}`; nothing for a
+ * two-day card or one with no set (the Worker then keeps the option's stored set).
  */
 function nominatedToPayload(c) {
-  if (c.two_session === true || !Array.isArray(c.nominated_sessions)) return {};
-  return { nominated_sessions: c.nominated_sessions.map(groupFromRow) };
+  const nominated = nominatedGroups(c, { keepEmpty: true });
+  return nominated ? { nominated_sessions: nominated } : {};
 }
 
 /**
@@ -717,8 +726,8 @@ export function isNominated(option, group) {
 
 /**
  * The card with `row` (a picker row) nominated, or un-nominated when it already
- * was; the others stay. The card's class (its starting class) follows its first
- * nominated session, and is kept when none is left.
+ * was; the others stay. A card with no class yet takes the first picked
+ * session's as its starting class; once it has one, it keeps it.
  */
 export function toggleNominatedSession(option, row) {
   const group = groupFromRow(row);
@@ -726,7 +735,8 @@ export function toggleNominatedSession(option, row) {
   const nominated = isNominated(option, group)
     ? current.filter((g) => groupKey(g) !== groupKey(group))
     : [...current, group];
-  return { ...option, nominated_sessions: nominated, class_name: nominated[0]?.class_name ?? option.class_name };
+  const className = String(option.class_name ?? '').trim() ? option.class_name : (nominated[0]?.class_name ?? option.class_name);
+  return { ...option, nominated_sessions: nominated, class_name: className };
 }
 
 /** The card's nominated sessions as mini-cards, staff's order, each with its class (listed under the picker). */
