@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=15';
+    import * as logic from './settings-logic.js?v=16';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     import * as confirmDialog from './confirm-dialog.js?v=1';
@@ -402,7 +402,21 @@
               <p class="section-note">One card per thing parents buy, in the order they see them. Each card picks a class running in Clubworx between the first and last day of term.</p>
             </div>
             <!-- Saving re-reads the term's sessions from Clubworx (vouchers#156): a timetable change there needs Reload, then Save. -->
-            <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+            <div class="flex flex-wrap md:flex-nowrap items-center justify-end gap-x-3 gap-y-1">
+              <!-- Which location the class and session pickers list (vouchers#193): All by default;
+                   the choices are the locations the sessions name, so a room renamed in Clubworx needs no code change. -->
+              <div class="combo w-44 shrink-0" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()" aria-label="Location the pickers show">
+                  <span x-text="locationLabel()"></span>
+                  <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div x-show="open" x-transition.origin.top x-cloak class="combo-menu" role="listbox" aria-label="Location">
+                  <template x-for="l in locationChoices()" :key="l.value">
+                    <button type="button" role="option" class="combo-option" :class="activeLocation() === l.value && 'active'"
+                      :aria-selected="(activeLocation() === l.value).toString()" @click="classLocation = l.value; open = false" x-text="l.label"></button>
+                  </template>
+                </div>
+              </div>
               <span class="text-xs"
                 :class="savedTerm && !savedTerm.classes_read_at ? 'text-amber-700' : 'text-sky-700'"
                 x-text="window.enrolmentSettingsLogic.classesReadLabel(savedTerm)"></span>
@@ -909,6 +923,7 @@
       'groupLabel', 'newPair', 'pairProblem', 'pairCounts', 'lateStartWarning', 'removeOption', 'optionKey',
       'copyToForm', 'copyProblems', 'noSessionsWarning', 'showsSpecialAddon', 'addSpecialAddon', 'removeSpecialAddon',
       'addCard', 'moveCard', 'SOLD_AS', 'soldAs', 'setSoldAs', 'setAllowSecondDay', 'classPickerGroups', 'classWhen', 'sharesPlacesNote',
+      'locationChoices', 'ALL_LOCATIONS',
       'inheritedFeeNote', 'secondDayPreview',
       'cardHeading', 'cardProblem', 'sessionCards', 'termStatus', 'formSnapshot', 'formChanged', 'restoreForm'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
@@ -955,6 +970,8 @@
         copyError: '',
 
         clubworxClasses: [],
+        // The location the session lists show (vouchers#193): All by default, as before.
+        classLocation: 'All',
         classesLoading: false,
         classesError: '',
         classesTruncated: false,
@@ -1300,7 +1317,22 @@
 
         // The card's class picker: the loaded (or saved) classes by weekday, with days and times.
         classGroupsFor(c) {
-          return window.enrolmentSettingsLogic.classPickerGroups(this.layoutClasses(), c.class_name);
+          return window.enrolmentSettingsLogic.classPickerGroups(this.layoutClasses(), c.class_name, this.activeLocation());
+        },
+
+        // The location combobox (vouchers#193): "All locations", then the locations the sessions name.
+        locationChoices() {
+          return window.enrolmentSettingsLogic.locationChoices(this.layoutClasses());
+        },
+
+        // The location chosen, or All when the sessions on the page (a reload, another term) no longer name it.
+        activeLocation() {
+          const all = window.enrolmentSettingsLogic.ALL_LOCATIONS;
+          return this.locationChoices().some((l) => l.value === this.classLocation) ? this.classLocation : all;
+        },
+
+        locationLabel() {
+          return this.locationChoices().find((l) => l.value === this.activeLocation()).label;
         },
 
         classWhenOf(name) {
@@ -1378,7 +1410,7 @@
 
         // ── Pairs of a two-day option (vouchers#171) ──────────────────
         pairDays() {
-          return window.enrolmentSettingsLogic.groupSessionsByWeekday(this.layoutClasses());
+          return window.enrolmentSettingsLogic.groupSessionsByWeekday(this.layoutClasses(), { location: this.activeLocation() });
         },
 
         groupText(g) {
