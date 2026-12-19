@@ -174,11 +174,16 @@
     @media (min-width: 1024px) { .card-body { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
     /* A session this term: weekday in bold black, then its start time (vouchers#189). */
+    /* Equal-width two-line pills (staff-site#175): weekday + class, then time · location. */
+    .sess-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 6px; }
     .sess {
-      display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d6d0d1; border-radius: 8px;
-      padding: 4px 8px; font-size: 0.8rem; color: #1f2937; background: #fff;
+      display: flex; flex-direction: column; min-width: 0; border: 1px solid #d6d0d1; border-radius: 8px;
+      padding: 4px 8px; font-size: 0.8rem; line-height: 1.3; color: #1f2937; background: #fff;
     }
-    .sess b { font-weight: 800; color: #111; text-transform: uppercase; letter-spacing: 0.02em; }
+    .sess-top { display: flex; gap: 6px; min-width: 0; }
+    .sess b { font-weight: 800; color: #111; text-transform: uppercase; letter-spacing: 0.02em; flex-shrink: 0; }
+    .sess-name, .sess-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sess-sub { font-size: 0.72rem; color: #6b7280; }
 
     .unsaved-bar {
       position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #fff;
@@ -549,7 +554,7 @@
                                 <button type="button" role="option" class="combo-option" :class="s.nominated && 'active'"
                                   :aria-selected="s.nominated.toString()" @click="toggleSessionOf(c, s)">
                                   <span class="tick" :class="s.nominated && 'on'"><svg viewBox="0 0 24 24" x-show="s.nominated"><path d="M5 12l5 5 9-10"/></svg></span>
-                                  <span x-text="s.class_name"></span>
+                                  <span class="flex-1 text-left" x-text="s.class_name"></span>
                                   <span class="text-xs font-semibold text-neutral-900 whitespace-nowrap" x-text="window.enrolmentSettingsLogic.slotLabel(s)"></span>
                                 </button>
                               </template>
@@ -588,18 +593,24 @@
                     <!-- A one-day card's nominated sessions as mini-cards (vouchers#200), staff's order. -->
                     <div x-show="!c.two_session && nominatedOf(c).length">
                       <span class="field-label" x-text="`Its sessions (${nominatedOf(c).length})`"></span>
-                      <div class="flex flex-wrap gap-1.5">
+                      <div class="sess-grid">
                         <template x-for="s in nominatedOf(c)" :key="s.key">
-                          <span class="sess"><b x-text="s.day"></b><span x-text="s.time"></span><span x-show="s.location" class="text-neutral-500" x-text="s.location"></span><span class="text-neutral-500" x-text="s.class_name"></span></span>
+                          <span class="sess" :title="`${s.class_name} · ${[s.day, s.time, s.location].filter(Boolean).join(' ')}`">
+                            <span class="sess-top"><b x-text="s.day"></b><span class="sess-name" x-text="s.class_name"></span></span>
+                            <span class="sess-sub" x-text="[s.time, s.location].filter(Boolean).join(' · ')"></span>
+                          </span>
                         </template>
                       </div>
                     </div>
                     <!-- Its sessions this term as mini-cards (vouchers#189): read here, else saved with the term. -->
                     <div x-show="c.class_name && (c.two_session || c.nominated_sessions === null)">
                       <span class="field-label" x-text="`Its sessions this term (${sessionsOf(c).length})`"></span>
-                      <div class="flex flex-wrap gap-1.5" x-show="sessionsOf(c).length">
+                      <div class="sess-grid" x-show="sessionsOf(c).length">
                         <template x-for="s in sessionsOf(c)" :key="s.key">
-                          <span class="sess"><b x-text="s.day"></b><span x-text="s.time"></span><span x-show="s.location" class="text-neutral-500" x-text="s.location"></span></span>
+                          <span class="sess" :title="`${c.class_name} · ${[s.day, s.time, s.location].filter(Boolean).join(' ')}`">
+                            <span class="sess-top"><b x-text="s.day"></b><span class="sess-name" x-text="c.class_name"></span></span>
+                            <span class="sess-sub" x-text="[s.time, s.location].filter(Boolean).join(' · ')"></span>
+                          </span>
                         </template>
                       </div>
                       <p x-show="!layoutClasses().length" class="text-xs text-sky-800">Load classes from Clubworx to see its sessions.</p>
