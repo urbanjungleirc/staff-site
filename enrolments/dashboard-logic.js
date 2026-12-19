@@ -182,16 +182,46 @@ function orderNotes(order) {
     : [];
 }
 
+// One booking part of an old row's last_error: "Fri 4 Jun 7:00 pm: <Clubworx's message>".
+const DATED_PART = /^([A-Z][a-z]{2}) (\d{1,2} [A-Z][a-z]{2}) (\d{1,2}:\d{2} [ap]m): (.+)$/s;
+
+/**
+ * An old row's ungrouped last_error ("label: message; label: message") in the
+ * grouped form the Worker now writes (vouchers#230): the dates refused with one
+ * Clubworx message listed once. Other parts (membership, a string the Worker
+ * already grouped) stay as they are, in place.
+ */
+function groupedError(lastError) {
+  const parts = String(lastError ?? '').split('; ');
+  const out = [];
+  const byMessage = new Map();
+  for (const part of parts) {
+    const m = DATED_PART.exec(part);
+    if (!m) { out.push(part); continue; }
+    const [, weekday, date, time, message] = m;
+    if (!byMessage.has(message)) {
+      const group = [];
+      byMessage.set(message, group);
+      out.push({ message, group });
+    }
+    const slots = byMessage.get(message);
+    const last = slots[slots.length - 1];
+    if (last && last.weekday === weekday && last.time === time) last.dates.push(date);
+    else slots.push({ weekday, time, dates: [date] });
+  }
+  return out.map((p) => (typeof p === 'string' ? p
+    : `Not booked: ${p.group.map((s) => `${s.weekday} ${s.dates.join(', ')} ${s.time}`).join(', ')} — Clubworx: "${p.message}"`))
+    .join('; ');
+}
+
 function lineNotes(lines) {
   const notes = [];
   for (const e of lines ?? []) {
     if (e.status !== 'needs_follow_up') continue;
-    const what = `${e.child_name} · ${e.class_name}: ${sentence(e.last_error) || 'a background step failed'}.`;
+    const what = `${e.child_name} · ${e.class_name}: ${sentence(groupedError(e.last_error)) || 'a background step failed'}.`;
     notes.push({
       tone: 'warn',
-      text: e.follow_up_email_failed
-        ? `${what} The frontdesk email about it also failed, so nobody has been told yet.`
-        : `${what} Frontdesk was emailed the steps.`,
+      text: e.follow_up_email_failed ? `${what} The frontdesk email also failed.` : `${what} Frontdesk emailed.`,
     });
   }
   const reviewed = new Set();

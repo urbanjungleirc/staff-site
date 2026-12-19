@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=22';
+    import * as logic from './settings-logic.js?v=23';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     import * as confirmDialog from './confirm-dialog.js?v=1';
@@ -535,11 +535,13 @@
 
                   <!-- Right: the Clubworx side. -->
                   <div class="space-y-3 min-w-0">
-                    <div>
-                      <span class="field-label" x-text="c.two_session ? 'Clubworx class' : 'Sessions this card offers'"></span>
+                    <!-- A two-day card is its pairs (vouchers#230): no Clubworx class picker; the save
+                         sends its first pair's main class. -->
+                    <div x-show="!c.two_session">
+                      <span class="field-label">Sessions this card offers</span>
                       <!-- A one-day card's sessions (vouchers#200): every class's session groups by weekday,
                            narrowed by the Location choice; a click adds a session or takes it off, the others stay. -->
-                      <div x-show="!c.two_session" class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                      <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
                         <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
                           <span :class="!nominatedOf(c).length && 'text-neutral-400'"
                             x-text="nominatedOf(c).length ? `${nominatedOf(c).length} session${nominatedOf(c).length === 1 ? '' : 's'} picked` : 'Pick its sessions'"></span>
@@ -564,32 +566,6 @@
                           </template>
                         </div>
                       </div>
-                      <div x-show="c.two_session" class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
-                        <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
-                          <span :class="!c.class_name && 'text-neutral-400'">
-                            <span x-text="c.class_name || 'Choose a class'"></span>
-                            <span class="text-xs font-semibold text-neutral-700" x-show="classWhenOf(c.class_name)" x-text="` — ${classWhenOf(c.class_name)}`"></span>
-                          </span>
-                          <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-                        </button>
-                        <div x-show="open" x-transition.origin.top x-cloak class="combo-menu !left-auto w-max min-w-full max-w-[90vw]" role="listbox">
-                          <div x-show="!classGroupsFor(c).length" class="px-3 py-2 text-sm text-sky-800">
-                            Load classes from Clubworx to choose the class.
-                          </div>
-                          <template x-for="g in classGroupsFor(c)" :key="g.weekday">
-                            <div>
-                              <div class="combo-group" x-text="g.weekday"></div>
-                              <template x-for="k in g.classes" :key="`${g.weekday}|${k.name}`">
-                                <button type="button" role="option" class="combo-option" :class="c.class_name === k.name && 'active'"
-                                  :aria-selected="(c.class_name === k.name).toString()" @click="chooseClass(c, k.name); open = false">
-                                  <span x-text="k.name"></span>
-                                  <span class="text-xs font-semibold text-neutral-900 whitespace-nowrap" x-text="k.when"></span>
-                                </button>
-                              </template>
-                            </div>
-                          </template>
-                        </div>
-                      </div>
                       <p x-show="noSessionsText(c)" class="text-xs mt-1 rounded-md bg-amber-50 text-amber-800 px-2 py-1" x-text="noSessionsText(c)"></p>
                     </div>
                     <!-- A one-day card's nominated sessions as mini-cards (vouchers#200), staff's order. -->
@@ -607,7 +583,7 @@
                       </div>
                     </div>
                     <!-- Its sessions this term as mini-cards (vouchers#189): read here, else saved with the term. -->
-                    <div x-show="c.class_name && (c.two_session || c.nominated_sessions === null)">
+                    <div x-show="c.class_name && !c.two_session && c.nominated_sessions === null">
                       <span class="field-label" x-text="`Its sessions this term (${sessionsOf(c).length})`"></span>
                       <div class="sess-grid" x-show="sessionsOf(c).length">
                         <template x-for="s in sessionsOf(c)" :key="s.key">
@@ -1478,14 +1454,6 @@
 
         locationLabel() {
           return this.locationChoices().find((l) => l.value === this.activeLocation()).label;
-        },
-
-        classWhenOf(name) {
-          return name ? window.enrolmentSettingsLogic.classWhen(name, this.layoutClasses()) : '';
-        },
-
-        chooseClass(c, name) {
-          c.class_name = name;
         },
 
         // A one-day card's session picker (vouchers#200): every class's sessions, by weekday, at the Location chosen.
