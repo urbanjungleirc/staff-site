@@ -310,12 +310,15 @@ export function formToPayload(form) {
   if (termFeeCents === null) errors.push('Enter the term\'s non-refundable fee in dollars, e.g. 50.');
 
   const classes = form.classes.map((c, position) => {
-    const displayName = String(c.display_name ?? '').trim() || c.class_name;
+    // A two-day card is its pairs (vouchers#230): no class picker, so it saves its
+    // first pair's main class, or keeps the stored one while it has no pairs.
+    const className = c.two_session ? (c.pairs?.[0]?.main?.class_name || c.class_name) : c.class_name;
+    const displayName = String(c.display_name ?? '').trim() || className;
     const label = displayName || 'A new option';
     if (!c.two_session && (Array.isArray(c.nominated_sessions) ? !c.nominated_sessions.length : !String(c.class_name ?? '').trim())) {
       // A one-day card offers its picked sessions (vouchers#200); the Worker refuses none, in these words.
       errors.push(`${label}: pick at least one session.`);
-    } else if (!String(c.class_name ?? '').trim()) errors.push(`${label}: choose its Clubworx class.`);
+    } else if (!c.two_session && !String(c.class_name ?? '').trim()) errors.push(`${label}: choose its Clubworx class.`);
     const price = dollarsToCents(c.term_price);
     if (price === null) errors.push(`${label}: enter the term price in dollars.`);
     const pairs = c.two_session ? (c.pairs ?? []) : [];
@@ -343,7 +346,7 @@ export function formToPayload(form) {
       sort_order: position, // the card's place on the page (vouchers#180)
       invitation_only: c.invitation_only === true,
       non_refundable_fee_cents: fee,
-      class_name: c.class_name,
+      class_name: className,
       location_name: c.location_name ?? null,
       term_price_cents: price,
       two_session: c.two_session === true,

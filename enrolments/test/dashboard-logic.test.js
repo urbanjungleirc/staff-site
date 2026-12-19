@@ -145,8 +145,35 @@ describe('attentionNotes', () => {
     }));
     expect(notes).toEqual([{
       tone: 'warn',
-      text: 'Ava Smith · Stone Team: Fri 12 Feb 5:00 pm: Class is full. The frontdesk email about it also failed, so nobody has been told yet.',
+      text: 'Ava Smith · Stone Team: Not booked: Fri 12 Feb 5:00 pm — Clubworx: "Class is full". The frontdesk email also failed.',
     }]);
+  });
+
+  // vouchers#230: an old row's "label: message; label: message" reads grouped,
+  // the dates that share one Clubworx message listed once.
+  const followUpNote = (last_error) => attentionNotes(order({
+    enrolments: [{ child_name: 'Ava Smith', class_name: 'Punks', status: 'needs_follow_up', last_error, follow_up_email_failed: false }],
+  }))[0].text;
+  const NO_MEMBERSHIP = 'Sorry, it looks like you do not have a current membership.';
+
+  test('an old row: five dates refused for one reason read as one line', () => {
+    const old = ['4 Jun', '11 Jun', '18 Jun', '25 Jun', '2 Jul'].map((d) => `Fri ${d} 7:00 pm: ${NO_MEMBERSHIP}`).join('; ');
+    expect(followUpNote(old)).toBe(
+      `Ava Smith · Punks: Not booked: Fri 4 Jun, 11 Jun, 18 Jun, 25 Jun, 2 Jul 7:00 pm — Clubworx: "${NO_MEMBERSHIP}". Frontdesk emailed.`,
+    );
+  });
+
+  test('an old row: the membership part stays first, dates group by message', () => {
+    const old = `membership: Plan not found; Tue 1 Jun 5:00 pm: Class is full; Fri 4 Jun 7:00 pm: ${NO_MEMBERSHIP}; Tue 8 Jun 5:00 pm: Class is full`;
+    expect(followUpNote(old)).toBe(
+      'Ava Smith · Punks: membership: Plan not found; Not booked: Tue 1 Jun, 8 Jun 5:00 pm — Clubworx: "Class is full"; '
+      + `Not booked: Fri 4 Jun 7:00 pm — Clubworx: "${NO_MEMBERSHIP}". Frontdesk emailed.`,
+    );
+  });
+
+  test('a row the Worker already grouped is shown as it is', () => {
+    const grouped = `Not booked: Fri 4 Jun, 11 Jun 7:00 pm — Clubworx: "${NO_MEMBERSHIP}"`;
+    expect(followUpNote(grouped)).toBe(`Ava Smith · Punks: ${grouped}. Frontdesk emailed.`);
   });
 
   test('a follow-up whose frontdesk email went', () => {
@@ -156,7 +183,7 @@ describe('attentionNotes', () => {
         last_error: 'Class is full', follow_up_email_failed: false,
       }],
     }));
-    expect(notes).toEqual([{ tone: 'warn', text: 'Ava Smith · Stone Team: Class is full. Frontdesk was emailed the steps.' }]);
+    expect(notes).toEqual([{ tone: 'warn', text: 'Ava Smith · Stone Team: Class is full. Frontdesk emailed.' }]);
   });
 
   test('a new student who owes a waiver', () => {

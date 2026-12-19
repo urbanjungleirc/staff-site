@@ -110,6 +110,23 @@ describe('pairs on the form', () => {
     form.classes[0].two_session = false;
     expect(formToPayload(form).payload.classes[0].pairs).toEqual([]);
   });
+
+  // vouchers#230: a two-day card has no Clubworx class picker; the save sends its first pair's main class.
+  test('a two-day card sends its first pair\'s main class as its class', () => {
+    const form = termToForm(TERM);
+    form.classes[0].class_name = '';
+    form.classes[0].pairs[0].main = { ...MON, class_name: 'Wombats' };
+    const { payload, errors } = formToPayload(form);
+    expect(errors).toEqual([]);
+    expect(payload.classes[0].class_name).toBe('Wombats');
+  });
+
+  test('a two-day card with no pairs and no class is asked for pairs, not for a class', () => {
+    const form = termToForm(TERM);
+    form.classes[0].pairs = [];
+    form.classes[0].class_name = '';
+    expect(formToPayload(form).errors).toEqual(['Team: add at least one pair of sessions — an option sold two days a week needs one.']);
+  });
 });
 
 describe('pair problems', () => {
