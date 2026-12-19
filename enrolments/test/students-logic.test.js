@@ -37,8 +37,9 @@ describe('progressText', () => {
   test.each([
     [reading({ rosters_left: 4 }), 'Reading class bookings: 4 class dates left.'],
     [reading({ rosters_left: 1, students_found: 12 }), 'Reading class bookings: 1 class date left. 12 students found so far.'],
-    [reading({ members_left: 40, students_found: 52 }), 'Looking up parent emails: 40 left of 52 students.'],
-    [reading({ members_left: 1, students_found: 1 }), 'Looking up parent emails: 1 left of 1 student.'],
+    // vouchers#214: the email is the child's own Clubworx profile email, not a parent's.
+    [reading({ members_left: 40, students_found: 52 }), "Reading each child's email from their Clubworx profile: 40 left of 52 students."],
+    [reading({ members_left: 1, students_found: 1 }), "Reading each child's email from their Clubworx profile: 1 left of 1 student."],
     [{ status: 'ready', progress: { students_found: 52 } }, 'Read 52 students from Clubworx.'],
   ])('%j', (imp, expected) => {
     expect(progressText(imp)).toBe(expected);
@@ -69,8 +70,12 @@ describe('pauseDelayMs', () => {
 
 describe('previewHeadline', () => {
   test('names every change and the rows to fix', () => {
-    expect(previewHeadline({ new: 4, unchanged: 30, changed: 1, removed: 2, unresolved: 3, kept_manual: 1 }))
-      .toBe('4 new, 1 changed, 2 removed, 30 unchanged, 1 kept as fixed by hand. 3 need fixing before the window opens.');
+    expect(previewHeadline({ new: 4, unchanged: 30, changed: 1, unresolved: 3, kept_manual: 1 }))
+      .toBe('4 new, 1 updated, 30 unchanged, 1 kept as fixed by hand. 3 need fixing before the window opens.');
+  });
+  test('an import adds and updates, never removes (vouchers#214): an old "removed" count is not shown', () => {
+    expect(previewHeadline({ new: 2, changed: 0, removed: 5, unchanged: 0 }))
+      .toBe('2 new. Nothing to fix.');
   });
   test('a first import', () => {
     expect(previewHeadline({ new: 1, unchanged: 0, changed: 0, removed: 0, unresolved: 0, kept_manual: 0 }))
@@ -93,8 +98,8 @@ describe('validateStudentForm — the same rules the Worker applies', () => {
   });
   test.each([
     [{ full_name: 'Mia', email: 'p@example.com' }, ['Give the child\'s first and last name.']],
-    [{ full_name: 'Mia Nguyen', email: 'nope' }, ['Give the parent\'s email address.']],
-    [{ full_name: '', email: '' }, ['Give the child\'s first and last name.', 'Give the parent\'s email address.']],
+    [{ full_name: 'Mia Nguyen', email: 'nope' }, ["Give the child's email from their Clubworx profile."]],
+    [{ full_name: '', email: '' }, ['Give the child\'s first and last name.', "Give the child's email from their Clubworx profile."]],
   ])('%j', (form, errors) => {
     expect(validateStudentForm(form)).toEqual({ payload: null, errors });
   });
@@ -126,7 +131,7 @@ describe('savedMessage — the lookup result, coloured by severity', () => {
     ['added', { result: 'no_match' }, 'warn',
       'Added Leo Smith. No Clubworx contact called Leo Smith. Check the spelling, or add them in Clubworx and save again.'],
     ['fixed', { result: 'email_differs', email: 'other@example.com' }, 'warn',
-      "Fixed Leo Smith. Leo Smith is in Clubworx with other@example.com. If that's the parent's address, change it here and save again."],
+      "Fixed Leo Smith. Leo Smith is in Clubworx with other@example.com. If that's the right address, change it here and save again."],
     ['added', { result: 'several' }, 'error',
       "Added Leo Smith. Several Clubworx contacts are called Leo Smith, so we can't tell which. Enrol this child at the desk."],
     ['added', { result: 'unavailable' }, 'warn',
@@ -310,5 +315,103 @@ describe('locationTickGroups — one tick-all button per location shown', () => 
     const html = readFileSync(new URL('../students.html', import.meta.url), 'utf8');
     expect(html).toContain('x-for="lg in locationTickGroups()"');
     expect(html).toContain('@click="tickAllOf(lg.sessions)"');
+  });
+});
+
+// vouchers#214: the list runs to hundreds — search by child name or email, as you type.
+describe('searchStudents — child name or email', () => {
+  const mia = { id: 1, full_name: 'Mia Nguyen', email: 'mia.n@example.com' };
+  const leo = { id: 2, full_name: 'Leo Smith', email: 'smithfamily@example.com' };
+  const ana = { id: 3, full_name: 'Ana Lee', email: null };
+
+  test('matches part of the name or the email, any case, list order kept', async () => {
+    const { searchStudents } = await import('../students-logic.js');
+    expect(searchStudents([mia, leo, ana], 'SMITH')).toEqual([leo]);
+    expect(searchStudents([mia, leo, ana], 'mia.n@')).toEqual([mia]);
+    expect(searchStudents([mia, leo, ana], 'e')).toEqual([mia, leo, ana]);
+  });
+
+  test('blank or spaces shows everyone; extra spaces inside a name still match', async () => {
+    const { searchStudents } = await import('../students-logic.js');
+    expect(searchStudents([mia, leo], '  ')).toEqual([mia, leo]);
+    expect(searchStudents([mia, leo], ' leo   smith ')).toEqual([leo]);
+    expect(searchStudents([mia, leo], 'zz')).toEqual([]);
+  });
+});
+
+describe('studentPage — pages of 50', () => {
+  const rows = Array.from({ length: 212 }, (_, i) => ({ id: i + 1 }));
+
+  test('page 2 of 212 rows is rows 51–100', async () => {
+    const { studentPage } = await import('../students-logic.js');
+    const p = studentPage(rows, 2);
+    expect(p.rows.map((r) => r.id)).toEqual(Array.from({ length: 50 }, (_, i) => i + 51));
+    expect(p).toMatchObject({ page: 2, pages: 5, hasPrevious: true, hasNext: true, text: 'Showing 51–100 of 212' });
+  });
+
+  test('the last page is short and has no Next', async () => {
+    const { studentPage } = await import('../students-logic.js');
+    const p = studentPage(rows, 5);
+    expect(p.rows).toHaveLength(12);
+    expect(p).toMatchObject({ page: 5, hasPrevious: true, hasNext: false, text: 'Showing 201–212 of 212' });
+  });
+
+  test('a page past the end (the search narrowed the list) falls back to the last page', async () => {
+    const { studentPage } = await import('../students-logic.js');
+    expect(studentPage(rows.slice(0, 30), 4)).toMatchObject({ page: 1, pages: 1, hasPrevious: false, hasNext: false, text: 'Showing 1–30 of 30' });
+    expect(studentPage(rows, 0).page).toBe(1);
+  });
+
+  test('no rows, no text', async () => {
+    const { studentPage } = await import('../students-logic.js');
+    expect(studentPage([], 1)).toMatchObject({ rows: [], page: 1, pages: 1, hasPrevious: false, hasNext: false, text: '' });
+  });
+});
+
+// vouchers#214: after a confirmed import, from the preview that was confirmed.
+describe('importSummaryText — added and updated', () => {
+  test('new children added, imported ones updated', async () => {
+    const { importSummaryText } = await import('../students-logic.js');
+    expect(importSummaryText({ new: 12, changed: 3, unchanged: 40, kept_manual: 1, unresolved: 2 })).toBe('Added 12, updated 3.');
+  });
+  test('nothing new', async () => {
+    const { importSummaryText } = await import('../students-logic.js');
+    expect(importSummaryText({ unchanged: 40 })).toBe('Added 0, updated 0.');
+    expect(importSummaryText(null)).toBe('Added 0, updated 0.');
+  });
+});
+
+describe('the page after vouchers#214', () => {
+  test('adds instead of replacing, names no removal, and points new terms at Term setup', async () => {
+    const { readFileSync } = await import('node:fs');
+    const html = readFileSync(new URL('../students.html', import.meta.url), 'utf8');
+    expect(html).toContain('>Add to the priority list</button>');
+    expect(html).not.toMatch(/replace the imported|key: 'removed'/);
+    expect(html).toContain('Importing for a new term? Create it in <a href="settings.html"');
+    expect(html).toContain('@click="importMore()">Import more</button>');
+    expect(html).toContain('x-for="s in pageView().rows"');
+  });
+});
+
+// vouchers#214: a `changed` preview row carries `was: { full_name, email, classes }`.
+describe('changeNote — what an update does to a child already on the list', () => {
+  const was = { full_name: 'Leo Smyth', email: 'old@example.com', classes: ['Squad Mon'] };
+
+  test('names the old name, the old email and the classes it adds', async () => {
+    const { changeNote } = await import('../students-logic.js');
+    expect(changeNote({ full_name: 'Leo Smith', email: 'new@example.com', classes: ['Squad Mon', 'Squad Wed'], was }))
+      .toBe('(name was Leo Smyth; email was old@example.com; adds Squad Wed)');
+  });
+
+  test('only what differs; an email that was missing says so', async () => {
+    const { changeNote } = await import('../students-logic.js');
+    expect(changeNote({ full_name: 'Leo Smyth', email: 'old@example.com', classes: ['Squad Wed'], was })).toBe('(adds Squad Wed)');
+    expect(changeNote({ full_name: 'Leo Smyth', email: 'a@example.com', classes: [], was: { ...was, email: null } }))
+      .toBe('(email was none)');
+  });
+
+  test('no `was`, no note', async () => {
+    const { changeNote } = await import('../students-logic.js');
+    expect(changeNote({ full_name: 'Mia Nguyen', email: 'm@example.com', classes: ['Kids'] })).toBe('');
   });
 });

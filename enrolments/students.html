@@ -38,7 +38,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './students-logic.js?v=5';
+    import * as logic from './students-logic.js?v=6';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     import * as confirmDialog from './confirm-dialog.js?v=1';
@@ -206,6 +206,10 @@
           <p x-show="!terms.length" class="mt-3 text-sm px-3 py-2 rounded-lg bg-sky-50 text-sky-800">
             No enrolment terms yet. Set one up in <a href="settings.html" class="underline font-semibold">Term setup</a> first.
           </p>
+          <!-- vouchers#214 -->
+          <p x-show="terms.length" class="section-note mt-2">
+            Importing for a new term? Create it in <a href="settings.html" class="underline font-semibold">Term setup</a> first, then pick it here.
+          </p>
         </section>
 
         <template x-if="term">
@@ -218,10 +222,13 @@
               <p class="section-note">
                 Show the Clubworx sessions of a recent week (two weeks catch a one-off cancellation) and tick the ones
                 whose children belong on this list. Children are booked into every date of their term, so a week covers everyone.
-                The import reads who is booked into the ticked sessions, then each family's email. It takes a few minutes; keep this page open.
-                Nothing on the list changes until you confirm the preview.
+                The import reads who is booked into the ticked sessions, then each child's email from their Clubworx profile. It takes a few minutes; keep this page open.
+                Nothing on the list changes until you confirm the preview. An import adds new children and updates the ones already on the list; it never removes anyone.
+                Import in batches: after one is added, "Import more" brings the sessions back.
               </p>
 
+              <!-- After a confirmed import the picker folds away until "Import more" (vouchers#214). -->
+              <div x-show="!pickerClosed">
               <div class="mt-4 flex flex-wrap items-end gap-4">
                 <template x-for="f in windowFields" :key="f.key">
                   <div>
@@ -320,13 +327,17 @@
                   </div>
                 </div>
               </template>
+              </div>
 
               <p x-show="importError" class="mt-3 text-sm px-3 py-2 rounded-lg bg-rose-50 text-rose-800" x-text="importError"></p>
 
               <template x-if="importRun && importRun.status === 'reading'">
                 <div class="mt-4 text-sm px-3 py-2 rounded-lg"
                   :class="importRun.paused ? 'bg-amber-50 text-amber-800' : 'bg-sky-50 text-sky-800'">
-                  <p x-text="progress()"></p>
+                  <p class="flex items-center gap-2">
+                    <span class="spinner" x-show="importBusy" aria-hidden="true"></span>
+                    <span x-text="progress()"></span>
+                  </p>
                   <p x-show="importRun.paused" class="mt-1">Clubworx is busy, so the import is waiting a moment and will carry on by itself.</p>
                   <p x-show="!importRun.paused && minutes() > 0" class="mt-1" x-text="'About ' + minutes() + ' min to go.'"></p>
                   <button type="button" class="btn btn-quiet btn-small mt-2" x-show="!importBusy" @click="driveImport()">Carry on</button>
@@ -352,7 +363,7 @@
                           <li>
                             <span class="font-medium" x-text="r.full_name || '(no name)'"></span>
                             <span class="text-neutral-500" x-text="r.email ? '· ' + r.email : '· no email'"></span>
-                            <span x-show="r.was" class="text-neutral-500" x-text="r.was ? '(was ' + r.was.full_name + ', ' + (r.was.email || 'no email') + ')' : ''"></span>
+                            <span x-show="r.was" class="text-neutral-500" x-text="change(r)"></span>
                             <span x-show="r.problems && r.problems.length" class="text-amber-700" x-text="problems(r.problems)"></span>
                           </li>
                         </template>
@@ -363,14 +374,17 @@
                     x-text="importRun.preview.unchanged.length + ' unchanged.'"></p>
 
                   <div class="flex flex-wrap items-center gap-3 pt-2">
-                    <button type="button" class="btn btn-primary" :disabled="importBusy" @click="confirmImport()">Confirm and replace the imported rows</button>
+                    <button type="button" class="btn btn-primary" :disabled="importBusy" @click="confirmImport()">Add to the priority list</button>
                     <button type="button" class="btn btn-quiet" :disabled="importBusy" @click="importRun = null">Discard preview</button>
-                    <span class="text-xs text-neutral-500">Students added or fixed by hand are kept either way.</span>
+                    <span class="text-xs text-neutral-500">Children already on the list are updated; nobody is removed. Students added or fixed by hand are kept as they are.</span>
                   </div>
                 </div>
               </template>
 
-              <p x-show="importDone" class="mt-3 text-sm px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800" x-text="importDone"></p>
+              <div x-show="importDone" class="mt-3 text-sm px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 flex flex-wrap items-center gap-3">
+                <span x-text="importDone"></span>
+                <button type="button" class="btn btn-quiet btn-small" x-show="pickerClosed" @click="importMore()">Import more</button>
+              </div>
             </section>
 
             <!-- ── Needs fixing ─────────────────────────────────────── -->
@@ -394,7 +408,7 @@
                     <template x-if="fixingId === s.id">
                       <div class="mt-3 grid sm:grid-cols-3 gap-3">
                         <div><span class="field-label">Child's full name</span><input type="text" class="text-field" x-model="fixForm.full_name"></div>
-                        <div><span class="field-label">Parent email</span><input type="text" inputmode="email" class="text-field" x-model="fixForm.email"></div>
+                        <div><span class="field-label">Email (Clubworx profile)</span><input type="text" inputmode="email" class="text-field" x-model="fixForm.email"></div>
                         <div><span class="field-label">Clubworx contact key</span><input type="text" class="text-field" x-model="fixForm.contact_key" placeholder="blank: looked up in Clubworx"></div>
                         <div class="sm:col-span-3 flex flex-wrap items-center gap-2">
                           <button type="button" class="btn btn-primary btn-small" :disabled="rowBusy" @click="saveFix(s)">Save</button>
@@ -422,18 +436,25 @@
                 <div class="text-sm font-semibold mb-2">Add a student by hand</div>
                 <div class="grid sm:grid-cols-4 gap-3 items-end">
                   <div><span class="field-label">Child's full name</span><input type="text" class="text-field" x-model="addForm.full_name"></div>
-                  <div><span class="field-label">Parent email</span><input type="text" inputmode="email" class="text-field" x-model="addForm.email"></div>
+                  <div><span class="field-label">Email (Clubworx profile)</span><input type="text" inputmode="email" class="text-field" x-model="addForm.email"></div>
                   <div><span class="field-label">Clubworx contact key</span><input type="text" class="text-field" x-model="addForm.contact_key" placeholder="blank: looked up in Clubworx"></div>
                   <div><button type="button" class="btn btn-primary" :disabled="rowBusy" @click="addStudent()">Add</button></div>
                 </div>
                 <p x-show="addErrors.length" class="mt-2 text-sm text-rose-700" x-text="addErrors.join(' ')"></p>
               </div>
 
-              <div class="mt-4 overflow-x-auto" x-show="students.length">
+              <!-- Search and pages of 50 (vouchers#214). -->
+              <div class="mt-4 flex flex-wrap items-center gap-3" x-show="students.length">
+                <input type="search" class="text-field sm:!w-80" placeholder="Search by child name or email" aria-label="Search the list"
+                  x-model="listQuery" @input="listPage = 1">
+                <span class="text-sm text-neutral-600" x-text="pageView().text || 'Nobody matches the search.'"></span>
+              </div>
+
+              <div class="mt-3 overflow-x-auto" x-show="pageView().rows.length">
                 <table class="student-table">
-                  <thead><tr><th>Child</th><th>Parent email</th><th>Classes</th><th>Source</th><th></th></tr></thead>
+                  <thead><tr><th>Child</th><th>Email</th><th>Classes</th><th>Source</th><th></th></tr></thead>
                   <tbody>
-                    <template x-for="s in students" :key="s.id">
+                    <template x-for="s in pageView().rows" :key="s.id">
                       <tr>
                         <td>
                           <span class="font-medium" x-text="s.full_name"></span>
@@ -447,6 +468,11 @@
                     </template>
                   </tbody>
                 </table>
+              </div>
+              <div class="mt-3 flex items-center gap-2" x-show="pageView().pages > 1">
+                <button type="button" class="btn btn-quiet btn-small" :disabled="!pageView().hasPrevious" @click="listPage = pageView().page - 1">Previous</button>
+                <span class="text-sm text-neutral-600" x-text="'Page ' + pageView().page + ' of ' + pageView().pages"></span>
+                <button type="button" class="btn btn-quiet btn-small" :disabled="!pageView().hasNext" @click="listPage = pageView().page + 1">Next</button>
               </div>
               <p x-show="!students.length" class="mt-4 text-sm text-neutral-500">Nobody on the list yet: import from Clubworx or add students by hand.</p>
             </section>
@@ -477,7 +503,8 @@
     const REQUIRED_LOGIC = ['progressText', 'minutesLeft', 'pauseDelayMs', 'previewHeadline',
       'validateStudentForm', 'studentToForm', 'problemsText', 'sourceLabel',
       'importSessionGroups', 'importLocationChoices', 'toggleTick', 'tickAll', 'allTicked',
-      'tickedCountText', 'importButtonLabel', 'keepShown', 'locationTickGroups', 'defaultImportWindow', 'importStartBody'];
+      'tickedCountText', 'importButtonLabel', 'keepShown', 'locationTickGroups', 'defaultImportWindow', 'importStartBody',
+      'searchStudents', 'studentPage', 'importSummaryText', 'changeNote'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -515,11 +542,14 @@
         importBusy: false,
         importError: '',
         importDone: '',
+        // After a confirmed import the session picker folds away; "Import more" brings it back.
+        pickerClosed: false,
+        listQuery: '',
+        listPage: 1,
         previewGroups: [
           { key: 'unresolved', label: 'Need fixing', tone: 'text-amber-800' },
           { key: 'new', label: 'New', tone: 'text-emerald-800' },
-          { key: 'changed', label: 'Changed', tone: 'text-sky-800' },
-          { key: 'removed', label: 'No longer booked — will be removed', tone: 'text-rose-800' },
+          { key: 'changed', label: 'Already on the list — will be updated', tone: 'text-sky-800' },
           { key: 'kept_manual', label: 'Kept as fixed or added by hand', tone: 'text-neutral-700' },
         ],
 
@@ -584,6 +614,9 @@
           this.importRun = null;
           this.importError = '';
           this.importDone = '';
+          this.pickerClosed = false;
+          this.listQuery = '';
+          this.listPage = 1;
           this.importSessions = null;
           this.sessionsWindow = null;
           this.sessionsError = '';
@@ -684,6 +717,12 @@
 
         source(s) {
           return window.enrolmentStudentsLogic.sourceLabel(s);
+        },
+
+        // The searched list's current page (a page past the end becomes the last).
+        pageView() {
+          const logic = window.enrolmentStudentsLogic;
+          return logic.studentPage(logic.searchStudents(this.students, this.listQuery), this.listPage);
         },
 
         problems(list) {
@@ -832,15 +871,28 @@
           return window.enrolmentStudentsLogic.previewHeadline(this.importRun?.preview?.counts);
         },
 
+        change(r) {
+          return window.enrolmentStudentsLogic.changeNote(r);
+        },
+
+        // The window and the listed sessions are kept; the ticks start empty.
+        importMore() {
+          this.importDone = '';
+          this.pickerClosed = false;
+        },
+
         async confirmImport() {
           this.importBusy = true;
           this.importError = '';
           try {
             const path = `${this.termPath()}/import/${encodeURIComponent(this.importRun.id)}/confirm`;
+            const counts = this.importRun.preview?.counts;
             await this.api(path, { method: 'POST' });
             this.importRun = null;
+            this.ticked = [];
+            this.pickerClosed = true;
             await this.loadList();
-            this.importDone = `Imported. ${this.students.length} students on the list; ${this.unresolved.length} need fixing.`;
+            this.importDone = window.enrolmentStudentsLogic.importSummaryText(counts);
           } catch (e) {
             this.importError = e.status === 409
               ? `Not confirmed — ${e.message}. Preview the import again.`
