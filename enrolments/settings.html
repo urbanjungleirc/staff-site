@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=19';
+    import * as logic from './settings-logic.js?v=20';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     import * as confirmDialog from './confirm-dialog.js?v=1';
@@ -776,7 +776,7 @@
                   </div>
 
                   <div class="lg:col-span-2 flex justify-end border-t border-neutral-100 pt-3">
-                    <button type="button" class="text-xs font-semibold text-rose-700 hover:underline" @click="removeOption(c)">Remove this card</button>
+                    <button type="button" class="text-xs font-semibold text-rose-700 hover:underline" @click="askRemoveCard(c)">Remove this card</button>
                   </div>
                 </div>
               </article>
@@ -989,6 +989,24 @@
     </div>
   </div>
 
+  <!-- Remove a class card: asks twice, the second time by its name typed. -->
+  <div class="confirm-backdrop" x-show="removing" x-cloak x-transition.opacity
+       @keydown.escape.window="removing = null" @click.self="removing = null">
+    <div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="remove-card-title">
+      <p id="remove-card-title" class="confirm-text font-semibold"
+         x-text="'Remove ' + (removing?.display_name?.trim() || 'this card') + '?'"></p>
+      <p class="text-sm text-neutral-700 mt-2">Its sessions, prices, pairs and add-ons go with it when you save the term. This can't be undone after saving.</p>
+      <label class="block text-sm mt-3">Type <strong x-text="removing ? window.enrolmentSettingsLogic.removeCardPhrase(removing) : ''"></strong> to confirm
+        <input type="text" class="text-field mt-1 w-full" x-model="removeTyped" x-ref="removeTyped" autocomplete="off"
+               x-effect="removing && $nextTick(() => $refs.removeTyped.focus())" @keydown.enter.prevent="confirmRemoveCard()">
+      </label>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-quiet" @click="removing = null">Keep the card</button>
+        <button type="button" class="btn btn-primary" :disabled="!removeCardOk()" @click="confirmRemoveCard()">Remove card</button>
+      </div>
+    </div>
+  </div>
+
   <!-- The portal's own confirm box (confirm-dialog.js, vouchers#178). -->
   <div class="confirm-backdrop" x-show="confirmBox" x-cloak x-transition.opacity
        @keydown.escape.window="answerConfirm(false)" @click.self="answerConfirm(false)">
@@ -1010,7 +1028,7 @@
     const REQUIRED_LOGIC = ['blankForm', 'termToForm', 'formToPayload',
       'addonProblem', 'chooseAddonSession', 'addonWhen', 'sessionSummary', 'perthLabel', 'dayLabel', 'joinLocal', 'PLAN_CHECKLIST',
       'groupSessionsByWeekday', 'slotLabel', 'classesReadLabel', 'classesForLayout', 'groupFromRow', 'groupKey',
-      'groupLabel', 'newPair', 'pairProblem', 'pairCounts', 'lateStartWarning', 'removeOption', 'optionKey',
+      'groupLabel', 'newPair', 'pairProblem', 'pairCounts', 'lateStartWarning', 'removeOption', 'removeCardPhrase', 'removeCardConfirmed', 'optionKey',
       'copyToForm', 'copyProblems', 'noSessionsWarning', 'showsSpecialAddon', 'addSpecialAddon', 'removeSpecialAddon',
       'addCard', 'moveCard', 'SOLD_AS', 'soldAs', 'setSoldAs', 'setAllowSecondDay', 'setSameDaySecond', 'classPickerGroups', 'classWhen', 'sharesPlacesNote',
       'locationChoices', 'ALL_LOCATIONS', 'nominatedPickerGroups', 'toggleNominatedSession', 'nominatedSessionCards',
@@ -1357,6 +1375,25 @@
 
         removeOption(c) {
           this.form.classes = window.enrolmentSettingsLogic.removeOption(this.form.classes, c);
+        },
+
+        // Removing a card asks twice: this box, then its name typed. It only leaves
+        // the form; the term's Save is what deletes it.
+        removing: null,
+        removeTyped: '',
+        askRemoveCard(c) {
+          this.removing = c;
+          this.removeTyped = '';
+        },
+        removeCardOk() {
+          return !!this.removing && window.enrolmentSettingsLogic.removeCardConfirmed(this.removing, this.removeTyped);
+        },
+        confirmRemoveCard() {
+          const c = this.removing;
+          if (!c || !window.enrolmentSettingsLogic.removeCardConfirmed(c, this.removeTyped)) return;
+          this.removeOption(c);
+          this.removing = null;
+          this.removeTyped = '';
         },
 
         addCardHere() {

@@ -498,6 +498,18 @@ export function addCard(chosen) {
   return [...chosen, newOption('', '')];
 }
 
+/**
+ * Removing a card asks twice (Jiri, 19 Dec 2026): the confirm box, then the
+ * card's name typed — "remove" for a card with no name yet.
+ */
+export function removeCardPhrase(option) {
+  return String(option?.display_name ?? '').trim() || 'remove';
+}
+
+export function removeCardConfirmed(option, typed) {
+  return String(typed ?? '').trim().toLowerCase() === removeCardPhrase(option).toLowerCase();
+}
+
 /** Remove one option. */
 export function removeOption(chosen, option) {
   return chosen.filter((c) => c !== option);
