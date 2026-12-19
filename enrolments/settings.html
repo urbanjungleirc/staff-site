@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=18';
+    import * as logic from './settings-logic.js?v=19';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     import * as confirmDialog from './confirm-dialog.js?v=1';
@@ -903,8 +903,19 @@
           </div>
           <div class="mt-5">
             <span class="field-label">Confirmation email wording</span>
-            <textarea rows="5" class="text-field" x-model="form.confirmation_email_copy"
+            <textarea rows="12" class="text-field" x-model="form.confirmation_email_copy"
               placeholder="A short note added to every enrolment confirmation."></textarea>
+            <!-- Formatted copy (vouchers#207): the Worker renders this subset in the email. -->
+            <p class="text-xs text-neutral-500 mt-1">
+              Formatting: <code>**bold**</code> · <code>[text](https://…)</code> link · <code>## Heading</code> ·
+              <code>- </code> bullets and <code>1. </code> numbered lists · a line of only links becomes buttons ·
+              a line <code>---</code> splits the text: above goes before the class details, below goes after.
+            </p>
+            <div class="flex flex-wrap gap-2 mt-2">
+              <button type="button" class="btn btn-quiet" @click="previewEmail()" :disabled="preview?.loading === true">Preview email</button>
+              <button type="button" class="btn btn-quiet" x-show="!String(form.confirmation_email_copy ?? '').trim()"
+                @click="form.confirmation_email_copy = window.enrolmentSettingsLogic.STANDARD_WELCOME">Insert the standard welcome</button>
+            </div>
           </div>
         </section>
 
@@ -956,6 +967,25 @@
         <button type="button" class="btn btn-primary" :disabled="saving" @click="save()"
           x-text="saving ? 'Saving…' : (form?.id ? 'Save changes' : 'Create term')"></button>
       </div>
+    </div>
+  </div>
+
+  <!-- Email preview (vouchers#207): the Worker's rendered confirmation email for the
+       unsaved copy, with sample data. Sandboxed without scripts. -->
+  <div class="confirm-backdrop" x-show="preview" x-cloak x-transition.opacity
+       @keydown.escape.window="preview = null" @click.self="preview = null">
+    <div class="confirm-box !max-w-[720px] flex flex-col max-h-[90vh]" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+      <div class="flex items-start justify-between gap-3 mb-3">
+        <div class="min-w-0">
+          <div id="preview-title" class="text-xs text-neutral-500">Email preview · sample family, one class</div>
+          <div class="font-semibold text-sm break-words" x-text="preview?.subject ? 'Subject: ' + preview.subject : ''"></div>
+        </div>
+        <button type="button" class="btn btn-quiet" @click="preview = null">Close</button>
+      </div>
+      <p x-show="preview?.loading === true" class="text-sm text-neutral-500 py-6 text-center">Rendering the email…</p>
+      <div x-show="!!preview?.error" class="rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200" x-text="preview?.error"></div>
+      <iframe x-show="!!preview?.html" sandbox="" title="Confirmation email preview"
+        class="w-full flex-1 min-h-[60vh] rounded-xl border border-neutral-200 bg-white" :srcdoc="preview?.html ?? ''"></iframe>
     </div>
   </div>
 
@@ -1063,6 +1093,9 @@
         saved: '',
         saveWarnings: [],
         saving: false,
+
+        // Email preview (vouchers#207): null when closed; otherwise loading, error or the Worker's { subject, html }.
+        preview: null,
 
         // Layout A (vouchers#189): the form as loaded or last saved (to tell unsaved
         // changes by, and to Discard to), the one open card, the section in view.
@@ -1566,6 +1599,24 @@
           const { date, time } = this.form[key];
           const local = window.enrolmentSettingsLogic.joinLocal(date, time);
           return local ? window.enrolmentSettingsLogic.perthLabel(local) : '';
+        },
+
+        // Email preview (vouchers#207): renders the unsaved copy through the Worker.
+        async previewEmail() {
+          this.preview = { loading: true };
+          try {
+            const { subject, html } = await this.api('/v1/staff/enrolments/email-preview', {
+              method: 'POST',
+              body: window.enrolmentSettingsLogic.emailPreviewBody(this.form),
+            });
+            if (this.preview) this.preview = { subject, html };
+          } catch (err) {
+            if (this.preview) {
+              this.preview = { error: err.status === 401
+                ? 'Your staff sign-in has lapsed. Reload the page to sign in again.'
+                : `Could not render the preview: ${err.message}` };
+            }
+          }
         },
 
         // ── Worker ────────────────────────────────────────────────────
