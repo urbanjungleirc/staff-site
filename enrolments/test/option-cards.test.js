@@ -34,12 +34,12 @@ const SAVED = {
     {
       id: 'o1', display_name: 'Wombats', ages: '4–7 years', description: 'Climbing games.', sort_order: 0,
       invitation_only: false, non_refundable_fee_cents: 5000, class_name: 'Wombats', location_name: null,
-      term_price_cents: 25000, two_session: false, another_day_price_cents: 10000, pairs: [], addons: [],
+      term_price_cents: 25000, two_session: false, another_day_price_cents: 10000, another_day_same_weekday: true, pairs: [], addons: [],
     },
     {
       id: 'o2', display_name: 'Stone Monkeys', ages: '8–12 years', description: null, sort_order: 1,
       invitation_only: false, non_refundable_fee_cents: 5000, class_name: 'Stone Monkeys', location_name: null,
-      term_price_cents: 39500, two_session: false, another_day_price_cents: 10000, pairs: [],
+      term_price_cents: 39500, two_session: false, another_day_price_cents: 10000, another_day_same_weekday: false, pairs: [],
       addons: [{
         id: 'a1', display_name: 'Team Development', class_name: SHARED, weekdays: ['Friday'],
         price_cents: 18000, invitation_only: true, non_refundable_fee_cents: 5000,
@@ -48,12 +48,12 @@ const SAVED = {
     {
       id: 'o3', display_name: 'Punks', ages: '12–17 years', description: null, sort_order: 2,
       invitation_only: false, non_refundable_fee_cents: 5000, class_name: SHARED, location_name: null,
-      term_price_cents: 39500, two_session: false, another_day_price_cents: 9000, pairs: [], addons: [],
+      term_price_cents: 39500, two_session: false, another_day_price_cents: 9000, another_day_same_weekday: false, pairs: [], addons: [],
     },
     {
       id: 'o4', display_name: 'Team', ages: '12–17 years', description: 'Invitation only.', sort_order: 3,
       invitation_only: true, non_refundable_fee_cents: 7550, class_name: SHARED, location_name: null,
-      term_price_cents: 53000, two_session: true, another_day_price_cents: null, addons: [],
+      term_price_cents: 53000, two_session: true, another_day_price_cents: null, another_day_same_weekday: false, addons: [],
       pairs: [{ id: 'p1', main: { ...MON }, partner: { ...WED } }],
     },
   ],
@@ -138,13 +138,13 @@ describe('a new card', () => {
     expect(addCard([])[0].key).not.toBe(card.key);
   });
 
-  test('cannot be saved until its Clubworx class is chosen', () => {
+  test('cannot be saved until its sessions are picked', () => {
     const form = termToForm(SAVED);
     form.classes = addCard(form.classes);
     form.classes[4].term_price = '100';
-    expect(formToPayload(form).errors).toEqual(['A new option: choose its Clubworx class.']);
+    expect(formToPayload(form).errors).toEqual(['A new option: pick at least one session.']);
     form.classes[4].display_name = 'Squad';
-    expect(formToPayload(form).errors).toEqual(['Squad: choose its Clubworx class.']);
+    expect(formToPayload(form).errors).toEqual(['Squad: pick at least one session.']);
   });
 
   test('two cards may pick the same class: they become two options on it', () => {
@@ -240,6 +240,39 @@ describe('the staff-only "Shares places with" note', () => {
     Object.assign(classes[4], { display_name: '', class_name: SHARED });
     expect(sharesPlacesNote(classes, classes[2])).toBe(`Shares places with Team and ${SHARED}`);
     expect(sharesPlacesNote(classes, classes[5])).toBeNull();
+  });
+
+  // vouchers#202: places are counted per Clubworx session, so cards share places
+  // when they nominate a session group in common, not merely a class.
+  const withExtraCard = () => {
+    const classes = addCard(termToForm(SAVED).classes);
+    Object.assign(classes[4], { display_name: 'Punks Wednesday', class_name: SHARED });
+    return classes;
+  };
+
+  test('two cards on the same class with no nominated session in common share nothing; a session in common shares', () => {
+    const classes = withExtraCard();
+    classes[2].nominated_sessions = [{ ...MON }];
+    classes[4].nominated_sessions = [{ ...WED }];
+    // Team's pair runs on both days, so it still shares with each.
+    expect(sharesPlacesNote(classes, classes[2])).toBe('Shares places with Team');
+    expect(sharesPlacesNote(classes, classes[4])).toBe('Shares places with Team');
+
+    classes[4].nominated_sessions = [{ ...WED }, { ...MON }];
+    expect(sharesPlacesNote(classes, classes[2])).toBe('Shares places with Team and Punks Wednesday');
+  });
+
+  test('a session nominated from a differently named class shares with that class\'s cards', () => {
+    const classes = termToForm(SAVED).classes;
+    classes[0].nominated_sessions = [{ class_name: 'Wombats', weekday: 'Monday', start_time: '16:00', location_name: null }, { ...WED }];
+    expect(sharesPlacesNote(classes, classes[0])).toBe('Shares places with Punks and Team');
+    expect(sharesPlacesNote(classes, classes[2])).toBe('Shares places with Wombats and Team');
+  });
+
+  test('a two-day card shares through its pairs: no pair on a shared session, no note', () => {
+    const classes = termToForm(SAVED).classes;
+    classes[2].nominated_sessions = [{ ...MON, start_time: '18:00' }];
+    expect(sharesPlacesNote(classes, classes[3])).toBeNull();
   });
 
   test('is never sent to the Worker', () => {

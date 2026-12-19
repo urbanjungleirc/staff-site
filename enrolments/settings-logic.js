@@ -180,6 +180,8 @@ const classToForm = (c) => ({
   // "Allow a second day" and its price (vouchers#183): the option's another-day price.
   allow_second_day: c.another_day_price_cents !== null && c.another_day_price_cents !== undefined,
   second_day_price: centsToDollars(c.another_day_price_cents),
+  // "Allow two sessions on the same day" (vouchers#201): off unless stored on.
+  same_day_second: c.another_day_same_weekday === true,
   // A two-day option's pairs (vouchers#171), each with its saved id.
   pairs: (c.pairs ?? []).map((p) => ({
     id: p.id ?? null, key: p.id ?? nextPairKey(), main: p.main ? { ...p.main } : null, partner: p.partner ? { ...p.partner } : null,
@@ -196,6 +198,9 @@ const classToForm = (c) => ({
     invitation_only: a.invitation_only === true,
     fee: centsToDollars(a.non_refundable_fee_cents), // '' = the term's (vouchers#184)
   })),
+  // A one-day option's nominated session groups (vouchers#200), staff's order;
+  // null when the read has none, so the save leaves the option's stored set.
+  nominated_sessions: nominatedGroups(c),
 });
 
 /** A saved term (Worker shape) → the form. */
@@ -295,7 +300,10 @@ export function formToPayload(form) {
   const classes = form.classes.map((c, position) => {
     const displayName = String(c.display_name ?? '').trim() || c.class_name;
     const label = displayName || 'A new option';
-    if (!String(c.class_name ?? '').trim()) errors.push(`${label}: choose its Clubworx class.`);
+    if (!c.two_session && (Array.isArray(c.nominated_sessions) ? !c.nominated_sessions.length : !String(c.class_name ?? '').trim())) {
+      // A one-day card offers its picked sessions (vouchers#200); the Worker refuses none, in these words.
+      errors.push(`${label}: pick at least one session.`);
+    } else if (!String(c.class_name ?? '').trim()) errors.push(`${label}: choose its Clubworx class.`);
     const price = dollarsToCents(c.term_price);
     if (price === null) errors.push(`${label}: enter the term price in dollars.`);
     const pairs = c.two_session ? (c.pairs ?? []) : [];
@@ -328,8 +336,10 @@ export function formToPayload(form) {
       term_price_cents: price,
       two_session: c.two_session === true,
       another_day_price_cents: anotherDay,
+      another_day_same_weekday: sameDaySecondOf(c),
       pairs: pairs.map((p) => ({ ...(p.id ? { id: p.id } : {}), main: { ...p.main }, partner: { ...p.partner } })),
       addons,
+      ...nominatedToPayload(c),
     };
   });
 
@@ -367,6 +377,26 @@ export function formToPayload(form) {
       classes,
     },
   };
+}
+
+/**
+ * A one-day card's nominated sessions (vouchers#200) as session groups, or null:
+ * a two-day card, or one with no set (read with none stored, or never picked).
+ * The form keeps an empty set once every pick is clicked off.
+ */
+function nominatedGroups(c, { keepEmpty = false } = {}) {
+  if (c.two_session === true || !Array.isArray(c.nominated_sessions)) return null;
+  if (!keepEmpty && c.nominated_sessions.length === 0) return null;
+  return c.nominated_sessions.map(groupFromRow);
+}
+
+/**
+ * A one-day card's nominated sessions → `{nominated_sessions}`; nothing for a
+ * two-day card or one with no set (the Worker then keeps the option's stored set).
+ */
+function nominatedToPayload(c) {
+  const nominated = nominatedGroups(c, { keepEmpty: true });
+  return nominated ? { nominated_sessions: nominated } : {};
 }
 
 /**
@@ -417,8 +447,10 @@ function newOption(className, displayName) {
     two_session: false,
     allow_second_day: false,
     second_day_price: '',
+    same_day_second: false, // vouchers#201
     pairs: [],
     addons: [],
+    nominated_sessions: null, // none picked yet: the first click starts the card's list (vouchers#200)
   };
 }
 
@@ -526,18 +558,80 @@ export function secondDayPreview(option) {
   return `“Add a second day?${price}”`;
 }
 
+/** The card with "Allow two sessions on the same day" ticked or not (vouchers#201). */
+export function setSameDaySecond(option, on) {
+  return { ...option, same_day_second: on === true };
+}
+
+/**
+ * "Allow two sessions on the same day" as the save sends it (vouchers#201):
+ * on only on a one-day card that allows a second day.
+ */
+const sameDaySecondOf = (c) => !c.two_session && c.allow_second_day === true && c.same_day_second === true;
+
+/**
+ * The second-day line under "Allow a second day" (vouchers#201): which of the
+ * card's sessions parents may add, whether the day picked first is included,
+ * and the parent page's question. The sessions are the card's nominated ones;
+ * a card with none on the page uses its class's from the term read (`classes`,
+ * the Worker's `{name, sessions}`). It warns when no second day can be offered.
+ */
+export function secondDayNote(option, classes = []) {
+  const nominated = option?.nominated_sessions ?? [];
+  const sessions = [...(nominated.length ? nominated
+    : (classes ?? []).find((c) => c.name === option?.class_name)?.sessions ?? [])].sort(bySlot);
+  const sameDay = option?.same_day_second === true;
+  const list = sessions.length ? ` (${[...new Set(sessions.map(sessionWhen))].join(' · ')})` : '';
+  const when = sameDay ? 'the same day included' : 'on a different day from the one picked first';
+  return `Parents may add another of this card’s sessions${list}, ${when}: ${secondDayPreview(option)}.`
+    + (sessions.length ? noSecondDay(sessions, sameDay) : '');
+}
+
+/** Why no second day can be offered from these sessions, or '' (vouchers#201). */
+function noSecondDay(sessions, sameDay) {
+  if (sessions.length < 2) return ' No second day can be offered: this card has one session.';
+  const days = new Set(sessions.map((s) => s.weekday));
+  if (sameDay || days.size > 1) return '';
+  return ` No second day can be offered: every session is on ${[...days][0]} — tick “Allow two sessions on the same day” or add a session on another day.`;
+}
+
 const andList = (names) => (names.length < 2 ? names.join('')
   : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
+const trimmedGroup = (g) => ({ ...g, class_name: String(g?.class_name ?? '').trim() });
+
 /**
- * The staff-only note on a card whose Clubworx class another option in the
- * term also uses — they share its places — or null. Never sent to parents.
+ * The session groups a card sells, for "Shares places with" (vouchers#202):
+ * a two-day card's pair groups; a one-day card's nominated sessions. A one-day
+ * card without a nominated list yet (not loaded, or a new card) sells every
+ * group of its class, as the Worker defaults it: `{ wholeClass }`.
+ */
+function placesOf(option) {
+  if (option?.two_session) {
+    const groups = (option.pairs ?? []).flatMap((p) => [p.main, p.partner]).filter(Boolean);
+    return { groups: groups.map(trimmedGroup) };
+  }
+  if (Array.isArray(option?.nominated_sessions)) return { groups: option.nominated_sessions.map(trimmedGroup) };
+  return { wholeClass: String(option?.class_name ?? '').trim() };
+}
+
+function sharePlaces(a, b) {
+  if (a.wholeClass !== undefined && b.wholeClass !== undefined) return a.wholeClass !== '' && a.wholeClass === b.wholeClass;
+  if (a.wholeClass !== undefined) return a.wholeClass !== '' && b.groups.some((g) => g.class_name === a.wholeClass);
+  if (b.wholeClass !== undefined) return sharePlaces(b, a);
+  const keys = new Set(a.groups.map(groupKey));
+  return b.groups.some((g) => keys.has(groupKey(g)));
+}
+
+/**
+ * The staff-only note on a card that has a session group in common with
+ * another option in the term — they share its places (vouchers#202; a class
+ * in common is not enough) — or null. Never sent to parents.
  */
 export function sharesPlacesNote(options, option) {
-  const name = String(option?.class_name ?? '').trim();
-  if (!name) return null;
+  const mine = placesOf(option);
   const others = (options ?? [])
-    .filter((o) => o !== option && String(o.class_name ?? '').trim() === name)
+    .filter((o) => o !== option && sharePlaces(mine, placesOf(o)))
     .map((o) => String(o.display_name ?? '').trim() || o.class_name);
   return others.length ? `Shares places with ${andList(others)}` : null;
 }
@@ -625,6 +719,62 @@ export function locationChoices(classes) {
 export function classesForLayout(clubworxClasses, savedTerm) {
   if (clubworxClasses?.length) return clubworxClasses;
   return savedTerm?.saved_classes ?? [];
+}
+
+/**
+ * The save's warnings (vouchers#198): a session group left with no sessions
+ * still saves, and the Worker's response names each one. Shown after the save,
+ * never blocking it; [] when there are none.
+ */
+export function saveWarnings(response) {
+  const list = Array.isArray(response?.warnings) ? response.warnings : [];
+  return list.filter((w) => typeof w === 'string' && w.trim() !== '');
+}
+
+// ── A one-day card's nominated sessions (vouchers#200) ───────────────────
+
+/** Whether `group` (a picker row or a session group) is among the card's nominated sessions. */
+export function isNominated(option, group) {
+  const key = groupKey(groupFromRow(group));
+  return (option?.nominated_sessions ?? []).some((g) => groupKey(g) === key);
+}
+
+/**
+ * The card with `row` (a picker row) nominated, or un-nominated when it already
+ * was; the others stay. A card with no class yet takes the first picked
+ * session's as its starting class; once it has one, it keeps it.
+ */
+export function toggleNominatedSession(option, row) {
+  const group = groupFromRow(row);
+  const current = option.nominated_sessions ?? [];
+  const nominated = isNominated(option, group)
+    ? current.filter((g) => groupKey(g) !== groupKey(group))
+    : [...current, group];
+  const className = String(option.class_name ?? '').trim() ? option.class_name : (nominated[0]?.class_name ?? option.class_name);
+  return { ...option, nominated_sessions: nominated, class_name: className };
+}
+
+/** The card's nominated sessions as mini-cards, staff's order, each with its class (listed under the picker). */
+export function nominatedSessionCards(option) {
+  return (option?.nominated_sessions ?? []).map((g) => ({
+    key: groupKey(g),
+    day: String(g.weekday).slice(0, 3),
+    time: clock(g.start_time),
+    location: g.location_name ?? null,
+    class_name: g.class_name,
+  }));
+}
+
+/**
+ * The one-day card's session picker: every class's session groups by weekday
+ * (groupSessionsByWeekday), narrowed by `location` (vouchers#193), each row
+ * marked `nominated` when the card offers it.
+ */
+export function nominatedPickerGroups(classes, option, location = null) {
+  return groupSessionsByWeekday(classes, { location }).map((day) => ({
+    ...day,
+    sessions: day.sessions.map((s) => ({ ...s, nominated: isNominated(option, s) })),
+  }));
 }
 
 // ── Pairs of a two-day option (vouchers#171) ─────────────────────────────
@@ -822,12 +972,23 @@ export function lateStartWarning(form, savedClasses, readClasses) {
 const sessionWhen = (s) => `${s.weekday} ${clock(s.start_time)}`;
 
 /**
- * An option whose Clubworx class has no sessions between the term dates, in
- * words, or null — the cause of "No sessions this term" on the parent page.
- * Silent until sessions have been read (here or saved with the term).
+ * An option whose sessions have none between the term dates, in words, or
+ * null — the cause of "No sessions this term" on the parent page. A one-day
+ * card with picked sessions (vouchers#200) is judged by those, each named;
+ * any other card by its Clubworx class. Silent until sessions have been read
+ * (here or saved with the term).
  */
 export function noSessionsWarning(option, classes) {
-  if (!classes?.length || !option?.class_name) return null;
+  if (!classes?.length) return null;
+  const picked = option?.two_session ? [] : (option?.nominated_sessions ?? []);
+  if (picked.length) {
+    const running = new Set(classes.flatMap((c) => (c.sessions ?? []).map((x) => groupKey({ ...x, class_name: c.name }))));
+    const none = picked.filter((g) => !running.has(groupKey(g))).map(groupLabel);
+    if (!none.length) return null;
+    const [have, it] = none.length === 1 ? ['has', 'it'] : ['have', 'them'];
+    return `${andList(none)} ${have} no sessions between the term dates, so parents will see "No sessions this term" for ${it}. Check the sessions or the term dates in Clubworx.`;
+  }
+  if (!option?.class_name) return null;
   const c = classes.find((x) => x.name === option.class_name);
   if (c?.sessions?.length) return null;
   return `${option.class_name} has no sessions between the term dates, so parents will see "No sessions this term" and cannot pick it. Check the class name or the term dates in Clubworx.`;

@@ -4,8 +4,10 @@ import {
   copyToForm,
   formToPayload,
   setAllowSecondDay,
+  setSameDaySecond,
   setSoldAs,
   secondDayPreview,
+  secondDayNote,
   termToForm,
 } from '../settings-logic.js';
 
@@ -113,5 +115,85 @@ describe('secondDayPreview — what parents see, with this card\'s price (vouche
   test('no price while the price is blank or not an amount', () => {
     expect(secondDayPreview({ second_day_price: '' })).toBe('“Add a second day?”');
     expect(secondDayPreview({ second_day_price: 'abc' })).toBe('“Add a second day?”');
+  });
+});
+
+// "ALLOW TWO SESSIONS ON THE SAME DAY" (vouchers#201): the second day is
+// another of the card's nominated sessions. A tick under "Allow a second day",
+// off by default, lets it fall on the weekday the parent picked first.
+describe('the "Allow two sessions on the same day" tick', () => {
+  const sameDay = (payload) => payload.classes.map((c) => c.another_day_same_weekday);
+
+  test('reads back each card\'s tick; a card stored without one is off', () => {
+    const term = { ...TERM, classes: TERM.classes.map((c) => ({ ...c })) };
+    term.classes[1].another_day_same_weekday = true;
+    const form = termToForm(term);
+    expect(form.classes.map((c) => c.same_day_second)).toEqual([false, true, false]);
+    expect(sameDay(formToPayload(form).payload)).toEqual([false, true, false]);
+  });
+
+  test('a new card has it off', () => {
+    expect(addCard([])[0].same_day_second).toBe(false);
+  });
+
+  test('ticking and unticking it changes only that card\'s tick', () => {
+    const card = addCard([])[0];
+    const on = setSameDaySecond(card, true);
+    expect(on).toEqual({ ...card, same_day_second: true });
+    expect(card.same_day_second).toBe(false);
+    expect(setSameDaySecond(on, false).same_day_second).toBe(false);
+  });
+
+  test('sends it only while the second day is allowed on a one-day card', () => {
+    const form = termToForm(TERM);
+    form.classes = form.classes.map((c) => ({ ...c, same_day_second: true }));
+    form.classes[1] = setAllowSecondDay(form.classes, form.classes[1], false);
+    form.classes[2] = setSoldAs(form.classes[2], 'fixed_pair');
+    form.classes[2].pairs = [{ id: null, key: 'k',
+      main: { class_name: 'Punks in the Gym', weekday: 'Monday', start_time: '16:00', location_name: null },
+      partner: { class_name: 'Punks in the Gym', weekday: 'Wednesday', start_time: '16:00', location_name: null } }];
+    expect(sameDay(formToPayload(form).payload)).toEqual([true, false, false]);
+  });
+
+  test('copy-from-last-term carries the tick', () => {
+    const classes = TERM.classes.map(({ id, ...c }, i) => ({ ...c, another_day_same_weekday: i === 0 }));
+    expect(copyToForm({ from: { id: 't1' }, classes }).classes.map((c) => c.same_day_second)).toEqual([true, false, false]);
+  });
+});
+
+describe('secondDayNote — the second-day preview follows the nominated sessions and the tick (vouchers#201)', () => {
+  const MON = { class_name: 'Test - Punks', weekday: 'Monday', start_time: '16:00', location_name: 'Main' };
+  const MON5 = { ...MON, start_time: '17:00' };
+  const WED = { ...MON, class_name: 'test - Punks', weekday: 'Wednesday' };
+  const card = (patch) => ({ second_day_price: '100', same_day_second: false, nominated_sessions: [MON, MON5, WED], ...patch });
+
+  test('lists the card\'s nominated sessions, another weekday only while the tick is off', () => {
+    expect(secondDayNote(card())).toBe('Parents may add another of this card’s sessions (Monday 4:00 pm · Monday 5:00 pm · '
+      + 'Wednesday 4:00 pm), on a different day from the one picked first: “Add a second day? +$100”.');
+  });
+
+  test('with the tick on, the same day is included', () => {
+    expect(secondDayNote(card({ same_day_second: true }))).toBe('Parents may add another of this card’s sessions (Monday 4:00 pm · '
+      + 'Monday 5:00 pm · Wednesday 4:00 pm), the same day included: “Add a second day? +$100”.');
+  });
+
+  test('warns when no second day can be offered: every session on one weekday with the tick off, or one session', () => {
+    expect(secondDayNote(card({ nominated_sessions: [MON, MON5] })))
+      .toMatch(/ No second day can be offered: every session is on Monday — tick “Allow two sessions on the same day” or add a session on another day\.$/);
+    expect(secondDayNote(card({ same_day_second: true, nominated_sessions: [MON] })))
+      .toMatch(/ No second day can be offered: this card has one session\.$/);
+    expect(secondDayNote(card({ same_day_second: true, nominated_sessions: [MON, MON5] }))).not.toMatch(/No second day/);
+  });
+
+  test('a card with no nominated sessions on the page uses its class\'s sessions from the term read', () => {
+    const classes = [{ name: 'Wombats', sessions: [
+      { weekday: 'Thursday', start_time: '16:00', location_name: 'Main' },
+      { weekday: 'Tuesday', start_time: '16:00', location_name: 'Main' },
+    ] }];
+    expect(secondDayNote(card({ nominated_sessions: undefined, class_name: 'Wombats' }), classes))
+      .toMatch(/^Parents may add another of this card’s sessions \(Tuesday 4:00 pm · Thursday 4:00 pm\), on a different day/);
+    // Nothing read yet: no list, no warning.
+    expect(secondDayNote(card({ nominated_sessions: [], class_name: 'Wombats' }), []))
+      .toBe('Parents may add another of this card’s sessions, on a different day from the one picked first: “Add a second day? +$100”.');
   });
 });

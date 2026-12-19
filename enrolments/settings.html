@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=16';
+    import * as logic from './settings-logic.js?v=18';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     import * as confirmDialog from './confirm-dialog.js?v=1';
@@ -504,7 +504,7 @@
                         Invitation only
                       </button>
                     </div>
-                    <!-- "Allow a second day" (vouchers#183): another session of this card's class at
+                    <!-- "Allow a second day" (vouchers#183): another of this card's sessions (vouchers#201) at
                          its own price, off by default; ticking it fills the price from the other cards. -->
                     <div class="flex flex-wrap items-end gap-4" x-show="!c.two_session">
                       <button type="button" class="chip" :class="c.allow_second_day && 'on'" @click="setAllowSecondDayOf(c, !c.allow_second_day)">
@@ -515,16 +515,49 @@
                         <span class="field-label">Second-day price ($)</span>
                         <input type="text" inputmode="decimal" class="text-field narrow" placeholder="100.00" x-model="c.second_day_price">
                       </div>
+                      <!-- "Allow two sessions on the same day" (vouchers#201): off by default; shown
+                           only while the second day is allowed. -->
+                      <button type="button" class="chip" x-show="c.allow_second_day" x-cloak :class="c.same_day_second && 'on'" @click="setSameDaySecondOf(c, !c.same_day_second)">
+                        <span class="tick" :class="c.same_day_second && 'on'"><svg viewBox="0 0 24 24" x-show="c.same_day_second"><path d="M5 12l5 5 9-10"/></svg></span>
+                        Allow two sessions on the same day
+                      </button>
                       <p x-show="c.allow_second_day" x-cloak class="text-xs text-neutral-500 w-full"
-                        x-text="`Parents may add any other session of this class, the same day included: ${window.enrolmentSettingsLogic.secondDayPreview(c)}.`"></p>
+                        x-text="window.enrolmentSettingsLogic.secondDayNote(c, layoutClasses())"></p>
                     </div>
                   </div>
 
                   <!-- Right: the Clubworx side. -->
                   <div class="space-y-3 min-w-0">
                     <div>
-                      <span class="field-label">Clubworx class</span>
-                      <div class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                      <span class="field-label" x-text="c.two_session ? 'Clubworx class' : 'Sessions this card offers'"></span>
+                      <!-- A one-day card's sessions (vouchers#200): every class's session groups by weekday,
+                           narrowed by the Location choice; a click adds a session or takes it off, the others stay. -->
+                      <div x-show="!c.two_session" class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                        <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
+                          <span :class="!nominatedOf(c).length && 'text-neutral-400'"
+                            x-text="nominatedOf(c).length ? `${nominatedOf(c).length} session${nominatedOf(c).length === 1 ? '' : 's'} picked` : 'Pick its sessions'"></span>
+                          <svg class="combo-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                        <div x-show="open" x-transition.origin.top x-cloak class="combo-menu !left-auto w-max min-w-full max-w-[90vw]" role="listbox" aria-multiselectable="true">
+                          <div x-show="!sessionPickerFor(c).length" class="px-3 py-2 text-sm text-sky-800">
+                            Load classes from Clubworx to pick its sessions.
+                          </div>
+                          <template x-for="g in sessionPickerFor(c)" :key="g.weekday">
+                            <div role="group" :aria-label="g.weekday">
+                              <div class="combo-group" aria-hidden="true" x-text="g.weekday"></div>
+                              <template x-for="s in g.sessions" :key="s.key">
+                                <button type="button" role="option" class="combo-option" :class="s.nominated && 'active'"
+                                  :aria-selected="s.nominated.toString()" @click="toggleSessionOf(c, s)">
+                                  <span class="tick" :class="s.nominated && 'on'"><svg viewBox="0 0 24 24" x-show="s.nominated"><path d="M5 12l5 5 9-10"/></svg></span>
+                                  <span x-text="s.class_name"></span>
+                                  <span class="text-xs font-semibold text-neutral-900 whitespace-nowrap" x-text="window.enrolmentSettingsLogic.slotLabel(s)"></span>
+                                </button>
+                              </template>
+                            </div>
+                          </template>
+                        </div>
+                      </div>
+                      <div x-show="c.two_session" class="combo" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
                         <button type="button" class="combo-trigger" @click="open = !open" :aria-expanded="open.toString()">
                           <span :class="!c.class_name && 'text-neutral-400'">
                             <span x-text="c.class_name || 'Choose a class'"></span>
@@ -552,8 +585,17 @@
                       </div>
                       <p x-show="noSessionsText(c)" class="text-xs mt-1 rounded-md bg-amber-50 text-amber-800 px-2 py-1" x-text="noSessionsText(c)"></p>
                     </div>
+                    <!-- A one-day card's nominated sessions as mini-cards (vouchers#200), staff's order. -->
+                    <div x-show="!c.two_session && nominatedOf(c).length">
+                      <span class="field-label" x-text="`Its sessions (${nominatedOf(c).length})`"></span>
+                      <div class="flex flex-wrap gap-1.5">
+                        <template x-for="s in nominatedOf(c)" :key="s.key">
+                          <span class="sess"><b x-text="s.day"></b><span x-text="s.time"></span><span x-show="s.location" class="text-neutral-500" x-text="s.location"></span><span class="text-neutral-500" x-text="s.class_name"></span></span>
+                        </template>
+                      </div>
+                    </div>
                     <!-- Its sessions this term as mini-cards (vouchers#189): read here, else saved with the term. -->
-                    <div x-show="c.class_name">
+                    <div x-show="c.class_name && (c.two_session || c.nominated_sessions === null)">
                       <span class="field-label" x-text="`Its sessions this term (${sessionsOf(c).length})`"></span>
                       <div class="flex flex-wrap gap-1.5" x-show="sessionsOf(c).length">
                         <template x-for="s in sessionsOf(c)" :key="s.key">
@@ -863,6 +905,13 @@
           </div>
           <div x-show="saveError" class="mb-4 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200" x-text="saveError"></div>
           <div x-show="saved" class="mb-4 rounded-xl px-4 py-3 text-sm bg-emerald-50 text-emerald-800 border border-emerald-200" x-text="saved"></div>
+          <!-- The save's warnings (vouchers#198): saved anyway; staff are told which groups parents cannot pick. -->
+          <div x-show="saveWarnings.length" x-cloak role="status" class="mb-4 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-800 border border-amber-200">
+            <div class="font-semibold mb-1">Saved, but check these:</div>
+            <ul class="list-disc pl-5 space-y-0.5">
+              <template x-for="w in saveWarnings" :key="w"><li x-text="w"></li></template>
+            </ul>
+          </div>
           <div x-show="lateStart()" class="mb-4 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-900 border border-amber-200"
             x-text="`Check “Plans start on”: ${lateStart()} You can still save.`"></div>
           <div x-show="copyIssues().length" x-cloak class="mb-4 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-900 border border-amber-200"
@@ -922,9 +971,9 @@
       'groupSessionsByWeekday', 'slotLabel', 'classesReadLabel', 'classesForLayout', 'groupFromRow', 'groupKey',
       'groupLabel', 'newPair', 'pairProblem', 'pairCounts', 'lateStartWarning', 'removeOption', 'optionKey',
       'copyToForm', 'copyProblems', 'noSessionsWarning', 'showsSpecialAddon', 'addSpecialAddon', 'removeSpecialAddon',
-      'addCard', 'moveCard', 'SOLD_AS', 'soldAs', 'setSoldAs', 'setAllowSecondDay', 'classPickerGroups', 'classWhen', 'sharesPlacesNote',
-      'locationChoices', 'ALL_LOCATIONS',
-      'inheritedFeeNote', 'secondDayPreview',
+      'addCard', 'moveCard', 'SOLD_AS', 'soldAs', 'setSoldAs', 'setAllowSecondDay', 'setSameDaySecond', 'classPickerGroups', 'classWhen', 'sharesPlacesNote',
+      'locationChoices', 'ALL_LOCATIONS', 'nominatedPickerGroups', 'toggleNominatedSession', 'nominatedSessionCards',
+      'inheritedFeeNote', 'secondDayPreview', 'secondDayNote', 'saveWarnings',
       'cardHeading', 'cardProblem', 'sessionCards', 'termStatus', 'formSnapshot', 'formChanged', 'restoreForm'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
@@ -1001,6 +1050,7 @@
         formErrors: [],
         saveError: '',
         saved: '',
+        saveWarnings: [],
         saving: false,
 
         // Layout A (vouchers#189): the form as loaded or last saved (to tell unsaved
@@ -1073,6 +1123,7 @@
           this.formErrors = [];
           this.saveError = '';
           this.saved = '';
+          this.saveWarnings = [];
         },
 
         // The term bar's status and dates: the saved term's, as parents see it.
@@ -1114,6 +1165,7 @@
           this.formErrors = [];
           this.saveError = '';
           this.saved = '';
+          this.saveWarnings = [];
           // A new term back to blank offers the copy again (vouchers#176).
           if (!this.form.id && this.copiedFrom) {
             this.copiedFrom = '';
@@ -1158,6 +1210,7 @@
           this.formErrors = [];
           this.saveError = '';
           this.saved = '';
+          this.saveWarnings = [];
           // The term list is newest first: offer the latest to copy from.
           this.copyOffer = this.terms[0] ? { id: this.terms[0].id, name: this.terms[0].name } : null;
           this.copiedFrom = '';
@@ -1199,6 +1252,7 @@
 
         async save() {
           this.saved = '';
+          this.saveWarnings = [];
           this.saveError = '';
           const { payload, errors } = window.enrolmentSettingsLogic.formToPayload(this.form);
           this.formErrors = errors;
@@ -1207,7 +1261,8 @@
           this.saving = true;
           try {
             const path = this.form.id ? `${BASE}/terms/${encodeURIComponent(this.form.id)}` : `${BASE}/terms`;
-            const { term } = await this.api(path, { method: 'POST', body: payload });
+            const res = await this.api(path, { method: 'POST', body: payload });
+            const { term } = res;
             const created = !this.form.id;
             // The open card stays open: a new card is given its saved id by the save.
             const openAt = this.form.classes.findIndex((c) => this.isOpen(c));
@@ -1215,6 +1270,8 @@
             const reopened = this.form.classes[openAt];
             this.openCard = reopened ? this.optionKeyOf(reopened) : null;
             this.saved = created ? `Created ${term.name}.` : `Saved ${term.name}.`;
+            // Saved, but some session groups have no sessions this term (vouchers#198).
+            this.saveWarnings = window.enrolmentSettingsLogic.saveWarnings(res);
             const { terms } = await this.api(`${BASE}/terms`);
             this.terms = terms;
           } catch (e) {
@@ -1314,6 +1371,9 @@
         setAllowSecondDayOf(c, on) {
           this.replaceCard(c, window.enrolmentSettingsLogic.setAllowSecondDay(this.form.classes, c, on));
         },
+        setSameDaySecondOf(c, on) {
+          this.replaceCard(c, window.enrolmentSettingsLogic.setSameDaySecond(c, on));
+        },
 
         // The card's class picker: the loaded (or saved) classes by weekday, with days and times.
         classGroupsFor(c) {
@@ -1343,7 +1403,21 @@
           c.class_name = name;
         },
 
-        // Staff only: other options on the same Clubworx class share its places.
+        // A one-day card's session picker (vouchers#200): every class's sessions, by weekday, at the Location chosen.
+        sessionPickerFor(c) {
+          return window.enrolmentSettingsLogic.nominatedPickerGroups(this.layoutClasses(), c, this.activeLocation());
+        },
+
+        // A click adds the session to the card or takes it off; the menu stays open for the next.
+        toggleSessionOf(c, s) {
+          this.replaceCard(c, window.enrolmentSettingsLogic.toggleNominatedSession(c, s));
+        },
+
+        nominatedOf(c) {
+          return window.enrolmentSettingsLogic.nominatedSessionCards(c);
+        },
+
+        // Staff only: other options with a session group in common share its places (vouchers#202).
         sharesNote(c) {
           return window.enrolmentSettingsLogic.sharesPlacesNote(this.form.classes, c);
         },
