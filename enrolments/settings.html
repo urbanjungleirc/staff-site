@@ -196,6 +196,15 @@
     @media (max-width: 720px) {
       .panel { padding: 20px 16px; border-radius: 16px; }
     }
+    .help-item { border-top: 1px solid var(--border-soft); }
+    .help-item:first-of-type { border-top: 0; }
+    .help-item summary { cursor: pointer; padding: 12px 0; font-weight: 600; color: var(--ink-primary); list-style: none; display: flex; gap: 10px; align-items: baseline; }
+    .help-item summary::-webkit-details-marker { display: none; }
+    .help-item summary::before { content: '+'; color: var(--uj); font-weight: 700; width: 12px; flex-shrink: 0; }
+    .help-item[open] summary::before { content: '\2212'; }
+    .help-item .help-body { padding: 0 0 14px 22px; color: var(--ink-secondary); font-size: 0.9rem; line-height: 1.55; }
+    .help-item .help-body p + p, .help-item .help-body ul + p, .help-item .help-body p + ul { margin-top: 8px; }
+    .help-item .help-body ul { list-style: disc; padding-left: 20px; }
   </style>
 </head>
 <!-- No x-init calling init(): Alpine calls a component's own init() for us,
@@ -925,6 +934,66 @@
             <span class="text-xs text-neutral-500">Saving re-reads the chosen plans from Clubworx.</span>
           </div>
         </section>
+
+        <!-- ── Help: the questions staff ask most ──────────────────── -->
+        <section class="panel" id="sec-help">
+          <h2 class="section-title">Help</h2>
+          <p class="section-note">Common questions about how these settings change what parents can book.</p>
+          <div class="mt-3">
+            <details class="help-item">
+              <summary>How do the three enrolment windows work?</summary>
+              <div class="help-body">
+                <ul>
+                  <li><b>Before “Priority opens”</b>: nobody can enrol online.</li>
+                  <li><b>Priority opens → Public opens</b>: only children on the priority list can enrol.</li>
+                  <li><b>Public opens → Enrolment closes</b>: anyone can enrol.</li>
+                  <li><b>From “Enrolment closes”</b>: online enrolment is shut and the parent page says enrolment is closed.</li>
+                </ul>
+                <p>The three must be in that order, or the term will not save. All times are Perth time.</p>
+              </div>
+            </details>
+            <details class="help-item">
+              <summary>What does “Enrolment closes” do?</summary>
+              <div class="help-body">
+                <p>It is the end of online enrolment for the term. After it, the parent page stops offering classes and no new holds are taken. It does not need to be the last day of term: set it to when online sign-ups should stop, and take late joiners at the desk.</p>
+                <p>A family that started paying just before the close can still finish, as long as their hold lasts (the hold length in Checkout).</p>
+                <p>It also decides <b>which term the parent page shows</b>: see the next question.</p>
+              </div>
+            </details>
+            <details class="help-item">
+              <summary>Which term do parents see when there are two?</summary>
+              <div class="help-body">
+                <p>The parent page shows one term: the one whose “Priority opens” is earliest, among terms that have not closed yet. The next term only appears once the current one’s “Enrolment closes” has passed.</p>
+                <p>So when you set up the next term, give it a “Priority opens” after the current term closes. Otherwise parents may see the new term before you meant them to.</p>
+              </div>
+            </details>
+            <details class="help-item">
+              <summary>How does “Mid-term enrolment online” work with “Enrolment closes”?</summary>
+              <div class="help-body">
+                <p>The enrolment windows are checked first. Mid-term enrolment only changes things while enrolment is open.</p>
+                <ul>
+                  <li><b>Off</b>: a class can be booked online until an hour before its <b>first</b> session of the term. After that it shows “closed online — enrol in person at the desk, or call us”, even though enrolment has not closed.</li>
+                  <li><b>On</b>: a class stays bookable while it has a session at least an hour away. The child is booked into every session left, and the price is for the sessions left only.</li>
+                </ul>
+                <p>“Enrolment closes” always wins: after it nothing can be booked online, even with mid-term on and sessions still to run. With mid-term on, set the close to when joining late stops making sense, for example a few weeks before the term ends.</p>
+              </div>
+            </details>
+            <details class="help-item">
+              <summary>Can a parent book two classes for one child?</summary>
+              <div class="help-body">
+                <p>Not online, in two separate orders. Once a child is enrolled in a class this term, the parent page shows “already enrolled” for them and points the parent to the desk. A second session that is part of the same card (a two-day option, an add-on or another day) is fine: it is chosen with the class, not as a separate enrolment.</p>
+                <p>To add a second class for an enrolled child, do it at the desk in Clubworx.</p>
+              </div>
+            </details>
+            <details class="help-item">
+              <summary>How do I delete a term?</summary>
+              <div class="help-body">
+                <p>There is no Delete button, on purpose: a term with paid enrolments holds payment records and Clubworx bookings. Ask Jiri. He backs the term up and removes it with everything attached to it.</p>
+                <p>Deleting a term does not touch Clubworx or Stripe. Memberships and bookings it made stay in Clubworx, and payments stay in Stripe: refund and withdraw those first if needed.</p>
+              </div>
+            </details>
+          </div>
+        </section>
         </div>
         </div>
         <!-- Room for the unsaved-changes bar, so it never covers the Save panel. -->
@@ -1039,6 +1108,7 @@
       { id: 'sec-classes', label: '3 · Classes on offer' },
       { id: 'sec-plans', label: '4 · Membership plans' },
       { id: 'sec-checkout', label: '5 · Checkout' },
+      { id: 'sec-help', label: 'Help' },
     ];
 
     function enrolmentSettings() {
