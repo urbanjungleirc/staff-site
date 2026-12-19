@@ -957,12 +957,23 @@ export function lateStartWarning(form, savedClasses, readClasses) {
 const sessionWhen = (s) => `${s.weekday} ${clock(s.start_time)}`;
 
 /**
- * An option whose Clubworx class has no sessions between the term dates, in
- * words, or null — the cause of "No sessions this term" on the parent page.
- * Silent until sessions have been read (here or saved with the term).
+ * An option whose sessions have none between the term dates, in words, or
+ * null — the cause of "No sessions this term" on the parent page. A one-day
+ * card with picked sessions (vouchers#200) is judged by those, each named;
+ * any other card by its Clubworx class. Silent until sessions have been read
+ * (here or saved with the term).
  */
 export function noSessionsWarning(option, classes) {
-  if (!classes?.length || !option?.class_name) return null;
+  if (!classes?.length) return null;
+  const picked = option?.two_session ? [] : (option?.nominated_sessions ?? []);
+  if (picked.length) {
+    const running = new Set(classes.flatMap((c) => (c.sessions ?? []).map((x) => groupKey({ ...x, class_name: c.name }))));
+    const none = picked.filter((g) => !running.has(groupKey(g))).map(groupLabel);
+    if (!none.length) return null;
+    const [have, it] = none.length === 1 ? ['has', 'it'] : ['have', 'them'];
+    return `${andList(none)} ${have} no sessions between the term dates, so parents will see "No sessions this term" for ${it}. Check the sessions or the term dates in Clubworx.`;
+  }
+  if (!option?.class_name) return null;
   const c = classes.find((x) => x.name === option.class_name);
   if (c?.sessions?.length) return null;
   return `${option.class_name} has no sessions between the term dates, so parents will see "No sessions this term" and cannot pick it. Check the class name or the term dates in Clubworx.`;

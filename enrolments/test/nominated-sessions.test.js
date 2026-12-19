@@ -8,6 +8,7 @@ import {
   nominatedPickerGroups,
   nominatedSessionCards,
   ALL_LOCATIONS,
+  noSessionsWarning,
 } from '../settings-logic.js';
 
 // vouchers#200 (spec #194): on a one-day card staff nominate the session groups
@@ -201,5 +202,25 @@ describe('the card’s nominated sessions, listed under the picker', () => {
 
   test('none for a card read without a set', () => {
     expect(nominatedSessionCards({ nominated_sessions: null })).toEqual([]);
+  });
+});
+
+describe('a one-day card’s no-sessions warning follows its picked sessions (vouchers#200)', () => {
+  const TUE = row(PUNKS, 'Tuesday', '10:00');
+
+  test('silent when every picked session runs this term, whatever the card’s starting class', () => {
+    let card = toggleNominatedSession({ ...blankCard(), class_name: 'Gone from Clubworx' }, MON);
+    card = toggleNominatedSession(card, WED);
+    expect(noSessionsWarning(card, CLASSES)).toBeNull();
+  });
+
+  test('names each picked session with no sessions between the term dates', () => {
+    let card = toggleNominatedSession(blankCard(), MON);
+    card = toggleNominatedSession(card, TUE);
+    expect(noSessionsWarning(card, CLASSES)).toBe(
+      `${PUNKS} · Tuesday 10:00 am · Squad Space has no sessions between the term dates, so parents will see "No sessions this term" for it. Check the sessions or the term dates in Clubworx.`,
+    );
+    card = toggleNominatedSession(card, row('Old Class', 'Friday', '09:00'));
+    expect(noSessionsWarning(card, CLASSES)).toMatch(/Tuesday 10:00 am · Squad Space and Old Class · Friday 9:00 am · Squad Space have no sessions .* for them\./);
   });
 });
