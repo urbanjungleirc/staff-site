@@ -1175,3 +1175,39 @@ export function formChanged(form, snapshot) {
 export function restoreForm(snapshot) {
   return JSON.parse(snapshot);
 }
+
+/**
+ * The standard welcome (vouchers#207): the Clubworx "Welcome to Youth Squad" email
+ * in the confirmation email format. Offered when the box is empty. No per-child
+ * placeholders. Text above `---` goes before the class details, below goes after.
+ */
+export const STANDARD_WELCOME = `We're so excited to have you in the **Youth Squad** this term! Whether you're returning or joining us for the first time, get ready to push your limits, learn new skills and have a great time on the walls.
+
+---
+
+## Safety first
+
+1. If this is your first class with us, please complete the [medical form](https://www.urbanjungleirc.com/medical-form) before your session.
+2. Please make sure you've filled out our [waiver](https://app.clubworx.com/websites/urban-jungle-indoor-rock-climbing-1/waivers/urban-jungle-indoor-rock-climbing-waiver-2-1/signed_waivers/new) if you haven't already.
+
+Our coaches can't wait to work with you! They've prepared sessions full of fun challenges, technique-building and plenty of encouragement to help you reach your climbing goals.
+
+Find out more about the Youth Squad program on our [Squad page](https://www.urbanjungleirc.com/squad).
+
+[View Q&A](https://www.urbanjungleirc.com/squad#faq) [Contact us](mailto:frontdesk@urbanjungleirc.com)
+
+We're looking forward to a fantastic term with you. Let's climb higher, together!
+
+Climb high, aim higher!
+**The Urban Jungle Team**`;
+
+/** The email-preview request (vouchers#207): the unsaved form's name, waiver link and copy, so staff see what parents would get. */
+export function emailPreviewBody(form) {
+  return {
+    term: {
+      name: form?.name ?? '',
+      waiver_url: form?.waiver_url ?? '',
+      confirmation_email_copy: form?.confirmation_email_copy ?? '',
+    },
+  };
+}
