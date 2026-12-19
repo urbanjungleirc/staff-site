@@ -991,13 +991,26 @@ picks one session group; a second day or special add-on may go with it) or
 **Fixed pair of days** (the parent picks one of the card's pairs; both days are
 booked, for the term price). Stored as the option's `two_session`.
 
+### Nominated sessions
+
+The session groups a one-day card offers parents (vouchers#197, #200; vouchers
+ADR 0021), picked one by one in **Sessions this card offers**: each a Clubworx
+class, weekday, start time and location, from any class — a class Clubworx
+spells two ways can sit on one card. Parents see them as the card's rows, in
+weekday and time order; a picked session with no sessions this term reads "No
+sessions this term". A card with none picked (a new card, or one saved before
+vouchers#197 with nothing stored) offers every session group of its Clubworx
+class. A one-day card cannot be saved with every pick clicked off. A two-day
+card has none: it sells pairs.
+
 ### Second day
 
-"Another day of the same class": any other session of a one-day card's own
-class, the same weekday included, at that card's **second-day price**
-(vouchers#183, ADR 0020). Offered only when staff tick **Allow a second day** on
-the card; parents see "Add a second day? +$100". Full definition (as part of
-*Add-on*): vouchers `docs/GLOSSARY.md`.
+"Another day": any other of a one-day card's **nominated sessions**, of any
+Clubworx class, at that card's **second-day price** (vouchers#183, #201; ADR
+0020, 0021). Offered only when staff tick **Allow a second day** on the card;
+parents see "Add a second day? +$100". Not on the weekday picked first unless
+staff also tick **Allow two sessions on the same day** (off by default). Full
+definition (as part of *Add-on*): vouchers `docs/GLOSSARY.md`.
 
 ### Special add-on
 
@@ -1010,9 +1023,12 @@ Development on Stone Monkeys. The Worker calls it a **named add-on**.
 
 ### Shares places with
 
-The staff-only note on a card whose Clubworx class another card in the term
-also uses (vouchers#180): places are counted per Clubworx session, so the two
-cards fill the same sessions (Punks and Team). Never shown to parents.
+The staff-only note on a card that has a session group in common with another
+card in the term (vouchers#180, #202): a one-day card's nominated sessions, a
+two-day card's pair groups; a card with no picked sessions counts every group
+of its class. Places are counted per Clubworx session, so the two cards fill
+the same sessions (Punks and Team). The same Clubworx class alone is not
+enough. Never shown to parents.
 
 ### Mid-term enrolment online
 

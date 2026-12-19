@@ -1417,7 +1417,7 @@
           return window.enrolmentSettingsLogic.nominatedSessionCards(c);
         },
 
-        // Staff only: other options on the same Clubworx class share its places.
+        // Staff only: other options with a session group in common share its places (vouchers#202).
         sharesNote(c) {
           return window.enrolmentSettingsLogic.sharesPlacesNote(this.form.classes, c);
         },
