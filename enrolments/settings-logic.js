@@ -558,6 +558,11 @@ export function secondDayPreview(option) {
   return `“Add a second day?${price}”`;
 }
 
+/** The card with "Allow two sessions on the same day" ticked or not (vouchers#201). */
+export function setSameDaySecond(option, on) {
+  return { ...option, same_day_second: on === true };
+}
+
 /**
  * "Allow two sessions on the same day" as the save sends it (vouchers#201):
  * on only on a one-day card that allows a second day.

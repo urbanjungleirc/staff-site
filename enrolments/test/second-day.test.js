@@ -4,6 +4,7 @@ import {
   copyToForm,
   formToPayload,
   setAllowSecondDay,
+  setSameDaySecond,
   setSoldAs,
   secondDayPreview,
   secondDayNote,
@@ -133,6 +134,14 @@ describe('the "Allow two sessions on the same day" tick', () => {
 
   test('a new card has it off', () => {
     expect(addCard([])[0].same_day_second).toBe(false);
+  });
+
+  test('ticking and unticking it changes only that card\'s tick', () => {
+    const card = addCard([])[0];
+    const on = setSameDaySecond(card, true);
+    expect(on).toEqual({ ...card, same_day_second: true });
+    expect(card.same_day_second).toBe(false);
+    expect(setSameDaySecond(on, false).same_day_second).toBe(false);
   });
 
   test('sends it only while the second day is allowed on a one-day card', () => {

@@ -517,7 +517,7 @@
                       </div>
                       <!-- "Allow two sessions on the same day" (vouchers#201): off by default; shown
                            only while the second day is allowed. -->
-                      <button type="button" class="chip" x-show="c.allow_second_day" x-cloak :class="c.same_day_second && 'on'" @click="c.same_day_second = !c.same_day_second">
+                      <button type="button" class="chip" x-show="c.allow_second_day" x-cloak :class="c.same_day_second && 'on'" @click="setSameDaySecondOf(c, !c.same_day_second)">
                         <span class="tick" :class="c.same_day_second && 'on'"><svg viewBox="0 0 24 24" x-show="c.same_day_second"><path d="M5 12l5 5 9-10"/></svg></span>
                         Allow two sessions on the same day
                       </button>
@@ -543,8 +543,8 @@
                             Load classes from Clubworx to pick its sessions.
                           </div>
                           <template x-for="g in sessionPickerFor(c)" :key="g.weekday">
-                            <div>
-                              <div class="combo-group" x-text="g.weekday"></div>
+                            <div role="group" :aria-label="g.weekday">
+                              <div class="combo-group" aria-hidden="true" x-text="g.weekday"></div>
                               <template x-for="s in g.sessions" :key="s.key">
                                 <button type="button" role="option" class="combo-option" :class="s.nominated && 'active'"
                                   :aria-selected="s.nominated.toString()" @click="toggleSessionOf(c, s)">
@@ -971,7 +971,7 @@
       'groupSessionsByWeekday', 'slotLabel', 'classesReadLabel', 'classesForLayout', 'groupFromRow', 'groupKey',
       'groupLabel', 'newPair', 'pairProblem', 'pairCounts', 'lateStartWarning', 'removeOption', 'optionKey',
       'copyToForm', 'copyProblems', 'noSessionsWarning', 'showsSpecialAddon', 'addSpecialAddon', 'removeSpecialAddon',
-      'addCard', 'moveCard', 'SOLD_AS', 'soldAs', 'setSoldAs', 'setAllowSecondDay', 'classPickerGroups', 'classWhen', 'sharesPlacesNote',
+      'addCard', 'moveCard', 'SOLD_AS', 'soldAs', 'setSoldAs', 'setAllowSecondDay', 'setSameDaySecond', 'classPickerGroups', 'classWhen', 'sharesPlacesNote',
       'locationChoices', 'ALL_LOCATIONS', 'nominatedPickerGroups', 'toggleNominatedSession', 'nominatedSessionCards',
       'inheritedFeeNote', 'secondDayPreview', 'secondDayNote', 'saveWarnings',
       'cardHeading', 'cardProblem', 'sessionCards', 'termStatus', 'formSnapshot', 'formChanged', 'restoreForm'];
@@ -1370,6 +1370,9 @@
 
         setAllowSecondDayOf(c, on) {
           this.replaceCard(c, window.enrolmentSettingsLogic.setAllowSecondDay(this.form.classes, c, on));
+        },
+        setSameDaySecondOf(c, on) {
+          this.replaceCard(c, window.enrolmentSettingsLogic.setSameDaySecond(c, on));
         },
 
         // The card's class picker: the loaded (or saved) classes by weekday, with days and times.
