@@ -51,12 +51,13 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so the global exists before any expression evaluates. -->
   <script type="module">
-    import * as logic from './dashboard-logic.js?v=8';
+    import * as logic from './dashboard-logic.js?v=9';
     import * as confirmDialog from './confirm-dialog.js?v=1';
     window.enrolmentDashboardLogic = logic;
     window.enrolmentConfirmDialog = confirmDialog;
   </script>
-  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <!-- Pinned with SRI (vouchers#227): bump the version and the hash together. -->
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.6/dist/cdn.min.js" integrity="sha384-xIMl+lkjsDN8G/RIDBscY4bn6EwDgUiYfxXAt02gtaARqjJCvekwd9j1fMnY6n5x" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="controls.css?v=2">
   <style>
     [x-cloak] { display: none !important; }
@@ -287,7 +288,8 @@
                           <div class="flex flex-wrap gap-1 mt-1" x-show="r.waiver_outstanding || r.needs_review || r.invitation_acknowledged || r.order.confirmation_failed">
                             <span x-show="r.order.confirmation_failed" class="chip !border-rose-200 !text-rose-800 !bg-rose-50">confirmation not sent</span>
                             <span x-show="r.waiver_outstanding" class="chip !border-sky-200 !text-sky-800 !bg-sky-50">waiver outstanding</span>
-                            <span x-show="r.needs_review" class="chip !border-amber-300 !text-amber-800 !bg-amber-50">new contact to check</span>
+                            <span x-show="r.needs_review && !r.lines.some(needsProfile)" class="chip !border-amber-300 !text-amber-800 !bg-amber-50">new contact to check</span>
+                            <span x-show="r.lines.some(needsProfile)" class="chip !border-amber-300 !text-amber-800 !bg-amber-50">pick Clubworx profile</span>
                             <span x-show="r.invitation_acknowledged" class="chip">invitation only</span>
                           </div>
                         </td>
@@ -384,6 +386,32 @@
                 </div>
               </div>
 
+              <!-- Choose Clubworx profile (ADR 0022): every value from Clubworx is rendered with x-text only. -->
+              <div x-show="profileChoice && r.lines.some((l) => l.id === profileChoice.enrolment.id)" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 space-y-3">
+                <p class="text-sm text-amber-900" x-show="!profileChoice?.candidates">Reading the possible profiles…</p>
+                <template x-if="profileChoice?.candidates">
+                  <div class="space-y-3">
+                    <p class="text-sm text-amber-900">
+                      <span x-text="'Which Clubworx profile is ' + profileChoice.enrolment.child_name + ' (parent ' + (profileChoice.parent_email || 'unknown') + ')?'"></span>
+                      Check in Clubworx if unsure. Nothing is set up until you choose.
+                    </p>
+                    <div class="space-y-1.5">
+                      <template x-for="c in profileChoice.candidates" :key="c.contact_key">
+                        <label class="flex items-center gap-2 text-sm">
+                          <input type="radio" name="profile-choice" :value="c.contact_key" x-model="profileChoice.picked">
+                          <span x-text="candidateLabel(c)"></span>
+                        </label>
+                      </template>
+                    </div>
+                    <div class="flex flex-wrap gap-2 justify-end">
+                      <button type="button" class="btn btn-quiet btn-small" :disabled="actionBusy" @click="profileChoice = null">Cancel</button>
+                      <button type="button" class="btn btn-quiet btn-small" :disabled="actionBusy" @click="chooseProfile(null)">Create new</button>
+                      <button type="button" class="btn btn-primary btn-small" :disabled="actionBusy || !profileChoice.picked" @click="chooseProfile(profileChoice.picked)">Use this profile</button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+
               <ul class="space-y-1.5" x-show="rowNotes(r).length">
                 <template x-for="(n, i) in rowNotes(r)" :key="r.key + '-note-' + i">
                   <li class="text-sm px-3 py-2 rounded-lg" :class="panelTone(n.tone)" x-text="n.text"></li>
@@ -410,7 +438,8 @@
                             <div class="flex flex-wrap gap-1.5 justify-end">
                               <button type="button" class="btn btn-primary btn-small" x-show="canRetry(e)" :disabled="actionBusy" @click="retry(e)">Retry</button>
                               <button type="button" class="btn btn-quiet btn-small" x-show="canMarkDone(e)" :disabled="actionBusy" @click="markDone(e)">Mark done (fixed by hand)</button>
-                              <button type="button" class="btn btn-quiet btn-small" x-show="e.needs_review" :disabled="actionBusy" @click="markReviewed(e)">Mark reviewed</button>
+                              <button type="button" class="btn btn-primary btn-small" x-show="needsProfile(e) && profileChoice?.enrolment.id !== e.id" :disabled="actionBusy" @click="startProfileChoice(e)">Choose Clubworx profile</button>
+                              <button type="button" class="btn btn-quiet btn-small" x-show="e.needs_review && !needsProfile(e)" :disabled="actionBusy" @click="markReviewed(e)">Mark reviewed</button>
                               <button type="button" class="btn btn-quiet btn-small" x-show="e.waiver_outstanding" :disabled="actionBusy" @click="waiverReceived(e)">Waiver received</button>
                               <!-- Refund this line, less its fee (vouchers#174): admin-only, like Refund. -->
                               <button type="button" class="btn btn-small border border-rose-300 bg-white text-rose-700 hover:bg-rose-50"
@@ -499,6 +528,7 @@
     const REQUIRED_LOGIC = ['listPath', 'money', 'sessionsText', 'perthDateTime', 'enrolmentBadge', 'orderBadge',
       'rowNotes', 'canRetry', 'canResendConfirmation', 'csvFilename', 'retryResultText', 'reviewReasonText',
       'canMarkDone', 'doneConfirmText', 'doneResultText',
+      'needsProfile', 'candidateLabel', 'profileConfirmText', 'profileResultText',
       'canRefund', 'refundAmountCents', 'refundCheck', 'refundResultText', 'clubworxWithdrawLines',
       'canRefundLine', 'lineRefundSummary', 'lineRefundCheck', 'lineRefundResultText', 'splitOrders',
       'openingStatus', 'childRows'];
@@ -535,6 +565,8 @@
         withdrawReminder: null,
         // One line's refund (vouchers#174): { enrolment, order, preview } — preview from the Worker.
         lineRefund: null,
+        // Choose Clubworx profile (ADR 0022): { enrolment, candidates, parent_email, picked }.
+        profileChoice: null,
 
         async init() {
           const logic = window.enrolmentDashboardLogic;
@@ -704,6 +736,35 @@
           }, 'Not saved');
         },
 
+        // Choose Clubworx profile (ADR 0022): the Worker lists the candidates, staff pick one or Create new.
+        async startProfileChoice(e) {
+          const pending = { enrolment: e, candidates: null, parent_email: null, picked: '' };
+          this.profileChoice = pending;
+          try {
+            const res = await this.api(`${BASE}/enrolments/${encodeURIComponent(e.id)}/contact`);
+            if (this.profileChoice?.enrolment.id === e.id) {
+              this.profileChoice = { ...pending, candidates: res.candidates ?? [], parent_email: res.parent_email };
+            }
+          } catch (err) {
+            if (this.profileChoice?.enrolment.id === e.id) this.profileChoice = null;
+            this.say('error', `Could not read the possible profiles — ${this.why(err)}`);
+          }
+        },
+
+        async chooseProfile(contactKey) {
+          const logic = window.enrolmentDashboardLogic;
+          const e = this.profileChoice?.enrolment;
+          if (!e) return;
+          const candidate = contactKey ? this.profileChoice.candidates.find((c) => c.contact_key === contactKey) : null;
+          if (!(await this.askConfirm(logic.profileConfirmText(e, candidate), contactKey ? 'Use this profile' : 'Create new'))) return;
+          await this.act(async () => {
+            const body = contactKey ? { contact_key: contactKey } : { create_new: true };
+            const res = await this.api(`${BASE}/enrolments/${encodeURIComponent(e.id)}/contact`, { method: 'POST', body });
+            this.profileChoice = null;
+            return ['ok', logic.profileResultText(e, res)];
+          }, 'Not chosen');
+        },
+
         startRefund(o) {
           this.lineRefund = null;
           this.refunding = o.id;
@@ -796,6 +857,8 @@
         panelTone(tone) { return TONE_CLASSES.panel[tone] ?? ''; },
         canRetry(e) { return window.enrolmentDashboardLogic.canRetry(e); },
         canMarkDone(e) { return window.enrolmentDashboardLogic.canMarkDone(e); },
+        needsProfile(e) { return window.enrolmentDashboardLogic.needsProfile(e); },
+        candidateLabel(c) { return window.enrolmentDashboardLogic.candidateLabel(c); },
         canResend(o) { return window.enrolmentDashboardLogic.canResendConfirmation(o); },
         canRefundOrder(o) { return window.enrolmentDashboardLogic.canRefund(o, this.me); },
         refundAmount(o) { return window.enrolmentDashboardLogic.refundAmountCents(o); },

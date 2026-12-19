@@ -228,6 +228,10 @@ function lineNotes(lines) {
   for (const e of lines ?? []) {
     if (!e.needs_review || reviewed.has(e.child_name)) continue;
     reviewed.add(e.child_name);
+    if (needsProfile(e)) {
+      notes.push({ tone: 'warn', text: profileNoteText(e) });
+      continue;
+    }
     notes.push({
       tone: 'warn',
       text: `${e.child_name}: a new Clubworx contact was made — ${reviewReasonText(e.review_reason)}. `
@@ -244,12 +248,41 @@ function lineNotes(lines) {
   return notes;
 }
 
-export const canRetry = (enrolment) => enrolment?.status === 'needs_follow_up';
+// ── Choose Clubworx profile (ADR 0022, vouchers#216) ─────────────────────
+// After payment, a public-window child whose name matched Clubworx profiles it
+// could not be sure of waits for staff to pick one (or Create new). Nothing is
+// created and nothing booked until then; Retry and Mark done stay hidden, as
+// they would skip the choice.
+
+export const needsProfile = (enrolment) => enrolment?.review_reason === 'possible_match' && !enrolment?.contact_key;
+
+export const profileNoteText = (enrolment) => {
+  const n = Array.isArray(enrolment.review_candidates) ? enrolment.review_candidates.length : 0;
+  return `${enrolment.child_name}: ${n === 1 ? 'a Clubworx profile' : `${n || 'several'} Clubworx profiles`} may be this child — `
+    + 'press Choose Clubworx profile to pick the right one, or Create new. The membership and dates wait for it.';
+};
+
+/** One candidate as staff read it: name · email · membership. */
+export const candidateLabel = (c) =>
+  `${c?.name || 'No name'} · ${c?.email || 'no email'} · ${c?.member ? 'current member' : 'no current membership'}`;
+
+export const profileConfirmText = (enrolment, candidate) => (candidate
+  ? `Use ${candidateLabel(candidate)} for ${enrolment.child_name}?\n\nTheir membership and dates are then set up on that profile.`
+  : `Create a new Clubworx profile for ${enrolment.child_name}?\n\nOnly if none of the possible matches is this child.`);
+
+export const profileResultText = (enrolment, res) => {
+  const what = res?.create_new ? 'A new Clubworx profile will be made' : 'Profile chosen';
+  return res?.queued === false
+    ? `${what} for ${enrolment.child_name}. Setup is queued for the hourly sweep (the queue refused just now).`
+    : `${what} for ${enrolment.child_name}; the membership and dates are being set up.`;
+};
+
+export const canRetry = (enrolment) => enrolment?.status === 'needs_follow_up' && !needsProfile(enrolment);
 export const canResendConfirmation = (order) => order?.status === 'paid';
 
 // Staff fixed a follow-up by hand in Clubworx (perhaps another session): close
 // it without any Clubworx call. Retry would book the original dates again.
-export const canMarkDone = (enrolment) => enrolment?.status === 'needs_follow_up';
+export const canMarkDone = (enrolment) => enrolment?.status === 'needs_follow_up' && !needsProfile(enrolment);
 
 export const doneConfirmText = (enrolment) =>
   `Mark ${enrolment.child_name} (${enrolment.class_name}) as done?\n\n`
@@ -275,6 +308,7 @@ const REVIEW_REASONS = {
   no_match: 'no Clubworx contact had this name',
   several_matches: 'several Clubworx contacts have this name',
   email_differs: 'a Clubworx contact has this name but a different email',
+  possible_match: 'several Clubworx profiles may be this child',
 };
 
 export const reviewReasonText = (reason) => REVIEW_REASONS[reason] ?? 'it was made by the online enrolment';

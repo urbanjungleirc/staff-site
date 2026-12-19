@@ -20,6 +20,43 @@ const PREFIX = '/api/payments';
 // characters diverge at 's' vs '-'.
 const ALLOWED_PREFIXES = ['/v1/vouchers', '/v1/voucher-types', '/v1/staff/'];
 
+// Cross-site request forgery (vouchers#219). Access's cookie rides along on any
+// request the browser sends to this host, including one a page on another site
+// makes it send, so every write must come from the staff site's own pages:
+//   - same origin: `Sec-Fetch-Site: same-origin`; a browser that sends no
+//     Sec-Fetch-Site must send an `Origin` equal to this host's;
+//   - a body must be JSON (a cross-site form can only send form, multipart or
+//     text/plain bodies without a CORS preflight). The one non-JSON write is
+//     the image upload (POST /v1/staff/images/:role, raw image bytes). A write
+//     with no body (a DELETE, some POSTs) carries no Content-Type.
+// Reads (GET, HEAD, OPTIONS) pass as before.
+const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+const IMAGE_UPLOAD = /^\/v1\/staff\/images\/[^/]+$/;
+
+function forbidden(message) {
+  return new Response(JSON.stringify({ error: message }), {
+    status: 403, headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+/** Why this write is refused, or null when it may go through. */
+export function writeRefusal(request, url, upstreamPath) {
+  if (SAFE_METHODS.includes(request.method)) return null;
+  const site = request.headers.get('Sec-Fetch-Site');
+  const sameOrigin = site !== null ? site === 'same-origin' : request.headers.get('Origin') === url.origin;
+  if (!sameOrigin) return 'Refused: this request did not come from the staff site';
+
+  const type = (request.headers.get('Content-Type') || '').toLowerCase();
+  if (!type) {
+    const length = request.headers.get('Content-Length');
+    return request.body === null || length === '0' ? null : 'Refused: a request body must be JSON';
+  }
+  if (type.startsWith('application/json')) return null;
+  if (request.method === 'POST' && IMAGE_UPLOAD.test(upstreamPath)
+    && (type.startsWith('image/') || type.startsWith('application/octet-stream'))) return null;
+  return 'Refused: a request body must be JSON';
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -31,6 +68,9 @@ export default {
     if (!ALLOWED_PREFIXES.some((p) => upstreamPath.startsWith(p))) {
       return new Response('Not found', { status: 404 });
     }
+
+    const refusal = writeRefusal(request, url, upstreamPath);
+    if (refusal) return forbidden(refusal);
 
     const target = new URL(env.PAYMENTS_ORIGIN);
     target.pathname = upstreamPath;
