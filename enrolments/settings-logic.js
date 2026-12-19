@@ -437,7 +437,7 @@ function newOption(className, displayName) {
     second_day_price: '',
     pairs: [],
     addons: [],
-    nominated_sessions: [], // a one-day card's session groups (vouchers#200)
+    nominated_sessions: null, // none picked yet: the first click starts the card's list (vouchers#200)
   };
 }
 

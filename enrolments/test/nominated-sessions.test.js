@@ -59,8 +59,11 @@ describe('clicking a session in the picker', () => {
     expect(card.nominated_sessions).toEqual([MON]);
   });
 
-  test('a new card starts with nothing nominated', () => {
-    expect(blankCard().nominated_sessions).toEqual([]);
+  test('a new card starts with no list; clicking every pick off leaves an empty one', () => {
+    expect(blankCard().nominated_sessions).toBeNull();
+    expect(nominatedSessionCards(blankCard())).toEqual([]);
+    const card = toggleNominatedSession(toggleNominatedSession(blankCard(), MON), MON);
+    expect(card.nominated_sessions).toEqual([]);
   });
 });
 
