@@ -54,7 +54,7 @@ describe('uj-payments-proxy', () => {
 
     await call('/api/payments/v1/vouchers/UJ-1/cancel', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Manager-Secret': 'mgr' },
+      headers: { 'Content-Type': 'application/json', 'X-Manager-Secret': 'mgr', 'Sec-Fetch-Site': 'same-origin' },
       body: JSON.stringify({ reason: 'test' }),
     });
 
@@ -91,12 +91,107 @@ describe('uj-payments-proxy', () => {
 
     await call('/api/payments/v1/vouchers/UJ-1/redeem', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
       body: JSON.stringify({ amount: 10 }),
     });
 
     const forwarded = upstream.mock.calls[0][0];
     expect(forwarded.method).toBe('POST');
     expect(await forwarded.json()).toEqual({ amount: 10 });
+  });
+
+  // Cross-site request forgery (vouchers#219): every write comes from the staff site's own pages.
+  describe('writes must come from the staff site', () => {
+    const forwarded = () => {
+      const upstream = vi.fn(async () => new Response('{}', { status: 200 }));
+      vi.stubGlobal('fetch', upstream);
+      return upstream;
+    };
+    const json = { 'Content-Type': 'application/json' };
+
+    it('refuses a cross-site POST, even with a JSON body', async () => {
+      const upstream = forwarded();
+      const res = await call('/api/payments/v1/staff/enrolments/enrolments/x/retry', {
+        method: 'POST', headers: { ...json, 'Sec-Fetch-Site': 'cross-site' }, body: '{}',
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: expect.stringMatching(/staff site/) });
+      expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it('refuses a same-site (other subdomain) POST', async () => {
+      const upstream = forwarded();
+      const res = await call('/api/payments/v1/vouchers/UJ-1/redeem', {
+        method: 'POST', headers: { ...json, 'Sec-Fetch-Site': 'same-site' }, body: '{}',
+      });
+      expect(res.status).toBe(403);
+      expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it('forwards a same-origin JSON POST', async () => {
+      const upstream = forwarded();
+      const res = await call('/api/payments/v1/staff/enrolments/enrolments/x/retry', {
+        method: 'POST', headers: { ...json, 'Sec-Fetch-Site': 'same-origin' }, body: '{}',
+      });
+      expect(res.status).toBe(200);
+      expect(upstream).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a same-origin text/plain (or form) body to a JSON route', async () => {
+      for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) {
+        const upstream = forwarded();
+        const res = await call('/api/payments/v1/vouchers/UJ-1/redeem', {
+          method: 'POST', headers: { 'Content-Type': type, 'Sec-Fetch-Site': 'same-origin' }, body: '{"amount":10}',
+        });
+        expect(res.status).toBe(403);
+        expect(upstream).not.toHaveBeenCalled();
+      }
+    });
+
+    it('without Sec-Fetch-Site, falls back to Origin: this host passes, another is refused, none is refused', async () => {
+      let upstream = forwarded();
+      expect((await call('/api/payments/v1/vouchers/UJ-1/redeem', {
+        method: 'POST', headers: { ...json, Origin: 'https://ujstaff.happyk.au' }, body: '{}',
+      })).status).toBe(200);
+      upstream = forwarded();
+      expect((await call('/api/payments/v1/vouchers/UJ-1/redeem', {
+        method: 'POST', headers: { ...json, Origin: 'https://evil.example' }, body: '{}',
+      })).status).toBe(403);
+      expect((await call('/api/payments/v1/vouchers/UJ-1/redeem', {
+        method: 'POST', headers: json, body: '{}',
+      })).status).toBe(403);
+      expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it('forwards a same-origin write with no body (a DELETE)', async () => {
+      const upstream = forwarded();
+      const res = await call('/api/payments/v1/staff/images/hero/a.png', {
+        method: 'DELETE', headers: { 'Sec-Fetch-Site': 'same-origin' },
+      });
+      expect(res.status).toBe(200);
+      expect(upstream).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets the image upload send image bytes, same-origin only, and only on that route', async () => {
+      let upstream = forwarded();
+      expect((await call('/api/payments/v1/staff/images/hero?filename=a.png', {
+        method: 'POST', headers: { 'Content-Type': 'image/png', 'Sec-Fetch-Site': 'same-origin' }, body: 'PNG',
+      })).status).toBe(200);
+      expect(upstream).toHaveBeenCalledTimes(1);
+      upstream = forwarded();
+      expect((await call('/api/payments/v1/staff/images/hero?filename=a.png', {
+        method: 'POST', headers: { 'Content-Type': 'image/png', 'Sec-Fetch-Site': 'cross-site' }, body: 'PNG',
+      })).status).toBe(403);
+      expect((await call('/api/payments/v1/vouchers/UJ-1/redeem', {
+        method: 'POST', headers: { 'Content-Type': 'image/png', 'Sec-Fetch-Site': 'same-origin' }, body: 'PNG',
+      })).status).toBe(403);
+      expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it('reads are unaffected, cross-site or not', async () => {
+      const upstream = forwarded();
+      expect((await call('/api/payments/v1/staff/me', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status).toBe(200);
+      expect(upstream).toHaveBeenCalledTimes(1);
+    });
   });
 });
