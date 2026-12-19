@@ -251,7 +251,10 @@ export function copyToForm(copy) {
       return {
         ...option,
         key: `new-${newOptionSeq}`,
-        pairs: option.pairs.map((p) => ({ ...p, id: null })),
+        // The old term's sessions and pairs are the wrong ones for a new term (Jiri,
+        // 19 Dec 2026): staff pick them from the new term's sessions.
+        ...(option.two_session || option.nominated_sessions === null ? {} : { nominated_sessions: [] }),
+        pairs: [],
         addons: option.addons.map((a) => ({ ...a, id: null })),
       };
     }),
@@ -764,6 +767,11 @@ export function toggleNominatedSession(option, row) {
     : [...current, group];
   const className = String(option.class_name ?? '').trim() ? option.class_name : (nominated[0]?.class_name ?? option.class_name);
   return { ...option, nominated_sessions: nominated, class_name: className };
+}
+
+/** The card without one of its nominated sessions (by mini-card key), even one the picker no longer lists. */
+export function removeNominatedSession(option, key) {
+  return { ...option, nominated_sessions: (option.nominated_sessions ?? []).filter((g) => groupKey(g) !== key) };
 }
 
 /** The card's nominated sessions as mini-cards, staff's order, each with its class (listed under the picker). */
