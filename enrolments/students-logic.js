@@ -16,7 +16,7 @@ export function progressText(imp) {
     const base = `Reading class bookings: ${plural(p.rosters_left, 'class date')} left.`;
     return found > 0 ? `${base} ${plural(found, 'student')} found so far.` : base;
   }
-  return `Looking up parent emails: ${p.members_left ?? 0} left of ${plural(found, 'student')}.`;
+  return `Reading each child's email from their Clubworx profile: ${p.members_left ?? 0} left of ${plural(found, 'student')}.`;
 }
 
 /** Whole minutes the rest of a run will take at the pace (rounded up). */
@@ -33,18 +33,47 @@ export function pauseDelayMs(imp) {
   return (Number.isFinite(s) && s > 0 ? s : 10) * 1000;
 }
 
-/** The preview in one sentence. */
+/**
+ * The preview in one sentence. An import adds new children and updates the
+ * ones already imported; it never removes anyone (vouchers#214).
+ */
 export function previewHeadline(counts) {
   const c = counts ?? {};
   const parts = [];
   if (c.new) parts.push(`${c.new} new`);
-  if (c.changed) parts.push(`${c.changed} changed`);
-  if (c.removed) parts.push(`${c.removed} removed`);
+  if (c.changed) parts.push(`${c.changed} updated`);
   if (c.unchanged) parts.push(`${c.unchanged} unchanged`);
   if (c.kept_manual) parts.push(`${c.kept_manual} kept as fixed by hand`);
   const what = parts.length ? `${parts.join(', ')}.` : 'No students found.';
   const fix = c.unresolved ? `${c.unresolved} need fixing before the window opens.` : 'Nothing to fix.';
   return `${what} ${fix}`;
+}
+
+/**
+ * A `changed` preview row against its `was` (vouchers#214): the old name, the
+ * old email and the classes the import adds — only what differs.
+ */
+export function changeNote(row) {
+  const was = row?.was;
+  if (!was) return '';
+  const parts = [];
+  if (tidy(was.full_name) !== tidy(row.full_name)) parts.push(`name was ${was.full_name}`);
+  if (String(was.email ?? '').toLowerCase() !== String(row.email ?? '').toLowerCase()) {
+    parts.push(`email was ${was.email || 'none'}`);
+  }
+  const added = (row.classes ?? []).filter((c) => !(was.classes ?? []).includes(c));
+  if (added.length) parts.push(`adds ${added.join(', ')}`);
+  return parts.length ? `(${parts.join('; ')})` : '';
+}
+
+/**
+ * After a confirmed import: what the database reports (`result` from confirm),
+ * else the confirmed preview's counts.
+ */
+export function importSummaryText(counts, result) {
+  const added = result?.inserted ?? counts?.new ?? 0;
+  const updated = result?.updated ?? counts?.changed ?? 0;
+  return `Added ${added}, updated ${updated}.`;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -57,7 +86,7 @@ export function validateStudentForm(form) {
   const contactKey = String(form?.contact_key ?? '').trim() || null;
   const errors = [];
   if (fullName.split(' ').filter(Boolean).length < 2) errors.push('Give the child\'s first and last name.');
-  if (!EMAIL_RE.test(email)) errors.push('Give the parent\'s email address.');
+  if (!EMAIL_RE.test(email)) errors.push("Give the child's email from their Clubworx profile.");
   if (errors.length) return { payload: null, errors };
   return { payload: { full_name: fullName, email, contact_key: contactKey }, errors: [] };
 }
@@ -82,6 +111,39 @@ export function sourceLabel(source) {
   return source === 'import' ? 'From Clubworx' : 'Added by hand';
 }
 
+// ── The list: search and pages (vouchers#214) ──────────────────────────────
+
+/** The rows whose child name or email contains `query` (any case); blank → all. */
+export function searchStudents(students, query) {
+  const q = tidy(query).toLowerCase();
+  const list = students ?? [];
+  if (!q) return list;
+  return list.filter((s) => tidy(s.full_name).toLowerCase().includes(q)
+    || String(s.email ?? '').toLowerCase().includes(q));
+}
+
+export const STUDENTS_PER_PAGE = 50;
+
+/**
+ * One page of the (searched) list, 1-based, with "Showing 51–100 of 212".
+ * A page past the end — the search narrowed the list — becomes the last page.
+ */
+export function studentPage(rows, page) {
+  const list = rows ?? [];
+  const pages = Math.max(1, Math.ceil(list.length / STUDENTS_PER_PAGE));
+  const at = Math.min(Math.max(1, Math.floor(Number(page)) || 1), pages);
+  const start = (at - 1) * STUDENTS_PER_PAGE;
+  const shown = list.slice(start, start + STUDENTS_PER_PAGE);
+  return {
+    rows: shown,
+    page: at,
+    pages,
+    hasPrevious: at > 1,
+    hasNext: at < pages,
+    text: shown.length ? `Showing ${start + 1}–${start + shown.length} of ${list.length}` : '',
+  };
+}
+
 /**
  * What staff see after a manual add or fix: the Worker's Clubworx contact
  * lookup (vouchers#162) in words, with a tone by severity — 'ok' (emerald)
@@ -97,7 +159,7 @@ export function savedMessage(verb, fullName, lookup) {
     case 'no_match':
       return { tone: 'warn', message: `${done}. No Clubworx contact called ${fullName}. Check the spelling, or add them in Clubworx and save again.` };
     case 'email_differs':
-      return { tone: 'warn', message: `${done}. ${fullName} is in Clubworx with ${lookup.email}. If that's the parent's address, change it here and save again.` };
+      return { tone: 'warn', message: `${done}. ${fullName} is in Clubworx with ${lookup.email}. If that's the right address, change it here and save again.` };
     case 'several':
       return { tone: 'error', message: `${done}. Several Clubworx contacts are called ${fullName}, so we can't tell which. Enrol this child at the desk.` };
     case 'unavailable':
