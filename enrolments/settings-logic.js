@@ -716,6 +716,16 @@ export function classesForLayout(clubworxClasses, savedTerm) {
   return savedTerm?.saved_classes ?? [];
 }
 
+/**
+ * The save's warnings (vouchers#198): a session group left with no sessions
+ * still saves, and the Worker's response names each one. Shown after the save,
+ * never blocking it; [] when there are none.
+ */
+export function saveWarnings(response) {
+  const list = Array.isArray(response?.warnings) ? response.warnings : [];
+  return list.filter((w) => typeof w === 'string' && w.trim() !== '');
+}
+
 // ── A one-day card's nominated sessions (vouchers#200) ───────────────────
 
 /** Whether `group` (a picker row or a session group) is among the card's nominated sessions. */

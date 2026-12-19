@@ -905,6 +905,13 @@
           </div>
           <div x-show="saveError" class="mb-4 rounded-xl px-4 py-3 text-sm bg-rose-50 text-rose-800 border border-rose-200" x-text="saveError"></div>
           <div x-show="saved" class="mb-4 rounded-xl px-4 py-3 text-sm bg-emerald-50 text-emerald-800 border border-emerald-200" x-text="saved"></div>
+          <!-- The save's warnings (vouchers#198): saved anyway; staff are told which groups parents cannot pick. -->
+          <div x-show="saveWarnings.length" x-cloak role="status" class="mb-4 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-800 border border-amber-200">
+            <div class="font-semibold mb-1">Saved, but check these:</div>
+            <ul class="list-disc pl-5 space-y-0.5">
+              <template x-for="w in saveWarnings" :key="w"><li x-text="w"></li></template>
+            </ul>
+          </div>
           <div x-show="lateStart()" class="mb-4 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-900 border border-amber-200"
             x-text="`Check “Plans start on”: ${lateStart()} You can still save.`"></div>
           <div x-show="copyIssues().length" x-cloak class="mb-4 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-900 border border-amber-200"
@@ -966,7 +973,7 @@
       'copyToForm', 'copyProblems', 'noSessionsWarning', 'showsSpecialAddon', 'addSpecialAddon', 'removeSpecialAddon',
       'addCard', 'moveCard', 'SOLD_AS', 'soldAs', 'setSoldAs', 'setAllowSecondDay', 'classPickerGroups', 'classWhen', 'sharesPlacesNote',
       'locationChoices', 'ALL_LOCATIONS', 'nominatedPickerGroups', 'toggleNominatedSession', 'nominatedSessionCards',
-      'inheritedFeeNote', 'secondDayPreview', 'secondDayNote',
+      'inheritedFeeNote', 'secondDayPreview', 'secondDayNote', 'saveWarnings',
       'cardHeading', 'cardProblem', 'sessionCards', 'termStatus', 'formSnapshot', 'formChanged', 'restoreForm'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
@@ -1043,6 +1050,7 @@
         formErrors: [],
         saveError: '',
         saved: '',
+        saveWarnings: [],
         saving: false,
 
         // Layout A (vouchers#189): the form as loaded or last saved (to tell unsaved
@@ -1115,6 +1123,7 @@
           this.formErrors = [];
           this.saveError = '';
           this.saved = '';
+          this.saveWarnings = [];
         },
 
         // The term bar's status and dates: the saved term's, as parents see it.
@@ -1156,6 +1165,7 @@
           this.formErrors = [];
           this.saveError = '';
           this.saved = '';
+          this.saveWarnings = [];
           // A new term back to blank offers the copy again (vouchers#176).
           if (!this.form.id && this.copiedFrom) {
             this.copiedFrom = '';
@@ -1200,6 +1210,7 @@
           this.formErrors = [];
           this.saveError = '';
           this.saved = '';
+          this.saveWarnings = [];
           // The term list is newest first: offer the latest to copy from.
           this.copyOffer = this.terms[0] ? { id: this.terms[0].id, name: this.terms[0].name } : null;
           this.copiedFrom = '';
@@ -1241,6 +1252,7 @@
 
         async save() {
           this.saved = '';
+          this.saveWarnings = [];
           this.saveError = '';
           const { payload, errors } = window.enrolmentSettingsLogic.formToPayload(this.form);
           this.formErrors = errors;
@@ -1249,7 +1261,8 @@
           this.saving = true;
           try {
             const path = this.form.id ? `${BASE}/terms/${encodeURIComponent(this.form.id)}` : `${BASE}/terms`;
-            const { term } = await this.api(path, { method: 'POST', body: payload });
+            const res = await this.api(path, { method: 'POST', body: payload });
+            const { term } = res;
             const created = !this.form.id;
             // The open card stays open: a new card is given its saved id by the save.
             const openAt = this.form.classes.findIndex((c) => this.isOpen(c));
@@ -1257,6 +1270,8 @@
             const reopened = this.form.classes[openAt];
             this.openCard = reopened ? this.optionKeyOf(reopened) : null;
             this.saved = created ? `Created ${term.name}.` : `Saved ${term.name}.`;
+            // Saved, but some session groups have no sessions this term (vouchers#198).
+            this.saveWarnings = window.enrolmentSettingsLogic.saveWarnings(res);
             const { terms } = await this.api(`${BASE}/terms`);
             this.terms = terms;
           } catch (e) {
