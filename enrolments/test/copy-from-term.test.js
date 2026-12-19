@@ -20,6 +20,12 @@ const TEAM_DEV = {
 // What GET terms/:id/copy answers.
 const COPY = {
   from: { id: 't1', name: 'Term 2 2027' },
+  hold_minutes: 45,
+  mid_term_online: true,
+  waiver_url: 'https://urbanjungleirc.com/waiver',
+  confirmation_email_copy: 'See you on the wall!',
+  plan_one: { id: '41', name: 'Term 2 2027' },
+  plan_two: { id: '42', name: 'Term 2 2027 – 2 sessions' },
   classes: [
     {
       class_name: 'Stone Monkeys', display_name: 'Stone Monkeys', ages: '8–12 years', description: 'Climbing games',
@@ -45,14 +51,16 @@ const withPairs = (form) => {
 };
 
 describe('the form filled from a copied term', () => {
-  test('options (with their second-day prices), pairs and add-ons are filled; dates, windows and plans are blank', () => {
+  test('options, add-ons, checkout and plans are filled; dates, windows and the plans\' start are blank', () => {
     const form = copyToForm(COPY);
     const blank = blankForm();
     expect(form.id).toBeNull();
-    for (const f of ['name', 'term_starts_on', 'term_ends_on', 'priority', 'public', 'closes', 'plan_one_id',
-      'plan_two_id', 'plans_start_on', 'waiver_url', 'confirmation_email_copy', 'hold_minutes', 'mid_term_online']) {
+    for (const f of ['name', 'term_starts_on', 'term_ends_on', 'priority', 'public', 'closes', 'plans_start_on']) {
       expect(form[f]).toEqual(blank[f]);
     }
+    // Jiri, 19 Dec 2026: checkout and the membership plans rarely change, so they are copied.
+    expect([form.plan_one_id, form.plan_two_id, form.waiver_url, form.confirmation_email_copy, form.hold_minutes, form.mid_term_online])
+      .toEqual(['41', '42', 'https://urbanjungleirc.com/waiver', 'See you on the wall!', '45', true]);
     expect(form.classes.map((c) => [c.allow_second_day, c.second_day_price])).toEqual([[true, '100.00'], [false, '']]);
     expect(form.classes.map((c) => [c.display_name, c.class_name, c.term_price, c.fee, c.invitation_only]))
       .toEqual([

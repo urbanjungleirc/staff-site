@@ -238,13 +238,22 @@ const inOptionOrder = (classes) => (classes ?? [])
 /**
  * "New term" started from another term (vouchers#176): the Worker's copy
  * (terms/:id/copy — options with their second-day prices, pairs, add-ons, no ids) → a
- * new term's form. Dates, windows and plans stay blank; every option, pair and
+ * new term's form, checkout and membership plans included. Dates, windows and the
+ * plans' start date stay blank; every option, pair and
  * add-on gets a fresh key and no id, so the save creates them anew.
  */
 export function copyToForm(copy) {
   return {
     ...blankForm(),
     fee: termFee(copy?.non_refundable_fee_cents),
+    // Checkout and the membership plans rarely change (Jiri, 19 Dec 2026); a copy
+    // from a Worker before that carries none and keeps the blank form's.
+    ...(copy?.hold_minutes != null ? { hold_minutes: String(copy.hold_minutes) } : {}),
+    ...(copy?.mid_term_online != null ? { mid_term_online: copy.mid_term_online === true } : {}),
+    ...(copy?.waiver_url ? { waiver_url: copy.waiver_url } : {}),
+    ...(copy?.confirmation_email_copy ? { confirmation_email_copy: copy.confirmation_email_copy } : {}),
+    ...(copy?.plan_one?.id ? { plan_one_id: copy.plan_one.id } : {}),
+    ...(copy?.plan_two?.id ? { plan_two_id: copy.plan_two.id } : {}),
     classes: inOptionOrder(copy?.classes).map((c) => {
       const option = classToForm({ ...c, id: null });
       newOptionSeq += 1;
