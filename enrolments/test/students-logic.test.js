@@ -271,3 +271,21 @@ describe('importStartBody — what POST …/import gets', () => {
     expect(out.error).toBe('Tick at most 80 sessions (81 ticked). A week or two of sessions covers everyone.');
   });
 });
+
+// Jiri, 19 Dec 2026: a session the location filter hides must never be imported.
+describe('keepShown — choosing a location unticks the sessions it hides', () => {
+  test('keeps only ticks still shown, in tick order', async () => {
+    const { keepShown } = await import('../students-logic.js');
+    const shown = [session('2', '2027-05-31', '16:00', 'Squad'), session('3', '2027-05-31', '17:00', 'Squad')];
+    expect(keepShown(['3', '1', '2'], shown)).toEqual(['3', '2']);
+    expect(keepShown(['1'], [])).toEqual([]);
+  });
+
+  test('the page unticks on a location change and imports only shown sessions', async () => {
+    const { readFileSync } = await import('node:fs');
+    const html = readFileSync(new URL('../students.html', import.meta.url), 'utf8');
+    expect(html).toContain('@click="chooseLocation(l.value); open = false"');
+    expect(html).toMatch(/chooseLocation\(value\)[\s\S]*keepShown/);
+    expect(html).toMatch(/importStartBody\([\s\S]{0,80}this\.shownSessions\(\)\)/);
+  });
+});

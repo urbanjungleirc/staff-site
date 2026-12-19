@@ -38,7 +38,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './students-logic.js?v=3';
+    import * as logic from './students-logic.js?v=4';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     import * as confirmDialog from './confirm-dialog.js?v=1';
@@ -276,7 +276,7 @@
                       <div x-show="open" x-transition.origin.top x-cloak class="combo-menu" role="listbox" aria-label="Location">
                         <template x-for="l in locationChoices()" :key="l.value">
                           <button type="button" role="option" class="combo-option" :class="activeLocation() === l.value && 'active'"
-                            :aria-selected="(activeLocation() === l.value).toString()" @click="sessionLocation = l.value; open = false" x-text="l.label"></button>
+                            :aria-selected="(activeLocation() === l.value).toString()" @click="chooseLocation(l.value); open = false" x-text="l.label"></button>
                         </template>
                       </div>
                     </div>
@@ -470,7 +470,7 @@
     const REQUIRED_LOGIC = ['progressText', 'minutesLeft', 'pauseDelayMs', 'previewHeadline',
       'validateStudentForm', 'studentToForm', 'problemsText', 'sourceLabel',
       'importSessionGroups', 'importLocationChoices', 'toggleTick', 'tickAll', 'allTicked',
-      'tickedCountText', 'importButtonLabel', 'defaultImportWindow', 'importStartBody'];
+      'tickedCountText', 'importButtonLabel', 'keepShown', 'defaultImportWindow', 'importStartBody'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -708,6 +708,12 @@
           }
         },
 
+        // A location hides the other sessions and unticks them: only what is shown is imported.
+        chooseLocation(value) {
+          this.sessionLocation = value;
+          this.ticked = window.enrolmentStudentsLogic.keepShown(this.ticked, this.shownSessions());
+        },
+
         locationChoices() {
           return window.enrolmentStudentsLogic.importLocationChoices(this.importSessions);
         },
@@ -746,10 +752,9 @@
           this.ticked = window.enrolmentStudentsLogic.tickAll(this.ticked, sessions);
         },
 
-        // Ticked sessions still in the list (a location filter hides some; they stay ticked).
+        // Ticked sessions the list shows (hidden ones were unticked by chooseLocation).
         tickedListed() {
-          const listed = new Set((this.importSessions ?? []).map((s) => s.event_id));
-          return this.ticked.filter((id) => listed.has(id));
+          return window.enrolmentStudentsLogic.keepShown(this.ticked, this.shownSessions());
         },
 
         tickedText() {
@@ -764,7 +769,7 @@
           this.importError = '';
           this.importDone = '';
           const { body, error } = window.enrolmentStudentsLogic.importStartBody(
-            this.sessionsWindow ?? {}, this.ticked, this.importSessions);
+            this.sessionsWindow ?? {}, this.ticked, this.shownSessions());
           if (error) {
             this.importError = error;
             return;

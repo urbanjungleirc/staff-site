@@ -173,6 +173,15 @@ export function tickAll(ticked, sessions) {
   return [...ticked, ...ids.filter((id) => !ticked.includes(id))];
 }
 
+/**
+ * The ticks the list still shows. Choosing a location unticks the sessions it
+ * hides, so a hidden session is never imported (Jiri, 19 Dec 2026).
+ */
+export function keepShown(ticked, shown) {
+  const ids = new Set(shown.map((s) => s.event_id));
+  return ticked.filter((id) => ids.has(id));
+}
+
 /** The Worker takes at most this many ticked sessions per import. */
 export const MAX_IMPORT_SESSIONS = 80;
 
