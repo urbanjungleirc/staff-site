@@ -37,7 +37,7 @@
   <!-- Above the Alpine tag on purpose: module scripts run in document order,
        so both globals exist before any expression evaluates. -->
   <script type="module">
-    import * as logic from './settings-logic.js?v=16';
+    import * as logic from './settings-logic.js?v=17';
     import * as calendar from '../school-booking/calendar.js?v=8';
     import * as datePicker from './date-picker.js?v=1';
     import * as confirmDialog from './confirm-dialog.js?v=1';
@@ -504,7 +504,7 @@
                         Invitation only
                       </button>
                     </div>
-                    <!-- "Allow a second day" (vouchers#183): another session of this card's class at
+                    <!-- "Allow a second day" (vouchers#183): another of this card's sessions (vouchers#201) at
                          its own price, off by default; ticking it fills the price from the other cards. -->
                     <div class="flex flex-wrap items-end gap-4" x-show="!c.two_session">
                       <button type="button" class="chip" :class="c.allow_second_day && 'on'" @click="setAllowSecondDayOf(c, !c.allow_second_day)">
@@ -515,8 +515,14 @@
                         <span class="field-label">Second-day price ($)</span>
                         <input type="text" inputmode="decimal" class="text-field narrow" placeholder="100.00" x-model="c.second_day_price">
                       </div>
+                      <!-- "Allow two sessions on the same day" (vouchers#201): off by default; shown
+                           only while the second day is allowed. -->
+                      <button type="button" class="chip" x-show="c.allow_second_day" x-cloak :class="c.same_day_second && 'on'" @click="c.same_day_second = !c.same_day_second">
+                        <span class="tick" :class="c.same_day_second && 'on'"><svg viewBox="0 0 24 24" x-show="c.same_day_second"><path d="M5 12l5 5 9-10"/></svg></span>
+                        Allow two sessions on the same day
+                      </button>
                       <p x-show="c.allow_second_day" x-cloak class="text-xs text-neutral-500 w-full"
-                        x-text="`Parents may add any other session of this class, the same day included: ${window.enrolmentSettingsLogic.secondDayPreview(c)}.`"></p>
+                        x-text="window.enrolmentSettingsLogic.secondDayNote(c, layoutClasses())"></p>
                     </div>
                   </div>
 
@@ -924,7 +930,7 @@
       'copyToForm', 'copyProblems', 'noSessionsWarning', 'showsSpecialAddon', 'addSpecialAddon', 'removeSpecialAddon',
       'addCard', 'moveCard', 'SOLD_AS', 'soldAs', 'setSoldAs', 'setAllowSecondDay', 'classPickerGroups', 'classWhen', 'sharesPlacesNote',
       'locationChoices', 'ALL_LOCATIONS',
-      'inheritedFeeNote', 'secondDayPreview',
+      'inheritedFeeNote', 'secondDayPreview', 'secondDayNote',
       'cardHeading', 'cardProblem', 'sessionCards', 'termStatus', 'formSnapshot', 'formChanged', 'restoreForm'];
     const REQUIRED_CALENDAR = ['monthOf', 'shiftMonth', 'monthLabel', 'todayInPerth', 'monthGrid'];
 

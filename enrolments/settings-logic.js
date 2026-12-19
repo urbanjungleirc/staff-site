@@ -180,6 +180,8 @@ const classToForm = (c) => ({
   // "Allow a second day" and its price (vouchers#183): the option's another-day price.
   allow_second_day: c.another_day_price_cents !== null && c.another_day_price_cents !== undefined,
   second_day_price: centsToDollars(c.another_day_price_cents),
+  // "Allow two sessions on the same day" (vouchers#201): off unless stored on.
+  same_day_second: c.another_day_same_weekday === true,
   // A two-day option's pairs (vouchers#171), each with its saved id.
   pairs: (c.pairs ?? []).map((p) => ({
     id: p.id ?? null, key: p.id ?? nextPairKey(), main: p.main ? { ...p.main } : null, partner: p.partner ? { ...p.partner } : null,
@@ -328,6 +330,7 @@ export function formToPayload(form) {
       term_price_cents: price,
       two_session: c.two_session === true,
       another_day_price_cents: anotherDay,
+      another_day_same_weekday: sameDaySecondOf(c),
       pairs: pairs.map((p) => ({ ...(p.id ? { id: p.id } : {}), main: { ...p.main }, partner: { ...p.partner } })),
       addons,
     };
@@ -417,6 +420,7 @@ function newOption(className, displayName) {
     two_session: false,
     allow_second_day: false,
     second_day_price: '',
+    same_day_second: false, // vouchers#201
     pairs: [],
     addons: [],
   };
@@ -524,6 +528,38 @@ export function secondDayPreview(option) {
   const cents = dollarsToCents(option?.second_day_price);
   const price = cents === null ? '' : ` +$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
   return `“Add a second day?${price}”`;
+}
+
+/**
+ * "Allow two sessions on the same day" as the save sends it (vouchers#201):
+ * on only on a one-day card that allows a second day.
+ */
+const sameDaySecondOf = (c) => !c.two_session && c.allow_second_day === true && c.same_day_second === true;
+
+/**
+ * The second-day line under "Allow a second day" (vouchers#201): which of the
+ * card's sessions parents may add, whether the day picked first is included,
+ * and the parent page's question. The sessions are the card's nominated ones;
+ * a card with none on the page uses its class's from the term read (`classes`,
+ * the Worker's `{name, sessions}`). It warns when no second day can be offered.
+ */
+export function secondDayNote(option, classes = []) {
+  const nominated = option?.nominated_sessions ?? [];
+  const sessions = [...(nominated.length ? nominated
+    : (classes ?? []).find((c) => c.name === option?.class_name)?.sessions ?? [])].sort(bySlot);
+  const sameDay = option?.same_day_second === true;
+  const list = sessions.length ? ` (${[...new Set(sessions.map(sessionWhen))].join(' · ')})` : '';
+  const when = sameDay ? 'the same day included' : 'on a different day from the one picked first';
+  return `Parents may add another of this card’s sessions${list}, ${when}: ${secondDayPreview(option)}.`
+    + (sessions.length ? noSecondDay(sessions, sameDay) : '');
+}
+
+/** Why no second day can be offered from these sessions, or '' (vouchers#201). */
+function noSecondDay(sessions, sameDay) {
+  if (sessions.length < 2) return ' No second day can be offered: this card has one session.';
+  const days = new Set(sessions.map((s) => s.weekday));
+  if (sameDay || days.size > 1) return '';
+  return ` No second day can be offered: every session is on ${[...days][0]} — tick “Allow two sessions on the same day” or add a session on another day.`;
 }
 
 const andList = (names) => (names.length < 2 ? names.join('')

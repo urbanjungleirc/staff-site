@@ -34,12 +34,12 @@ const SAVED = {
     {
       id: 'o1', display_name: 'Wombats', ages: '4–7 years', description: 'Climbing games.', sort_order: 0,
       invitation_only: false, non_refundable_fee_cents: 5000, class_name: 'Wombats', location_name: null,
-      term_price_cents: 25000, two_session: false, another_day_price_cents: 10000, pairs: [], addons: [],
+      term_price_cents: 25000, two_session: false, another_day_price_cents: 10000, another_day_same_weekday: true, pairs: [], addons: [],
     },
     {
       id: 'o2', display_name: 'Stone Monkeys', ages: '8–12 years', description: null, sort_order: 1,
       invitation_only: false, non_refundable_fee_cents: 5000, class_name: 'Stone Monkeys', location_name: null,
-      term_price_cents: 39500, two_session: false, another_day_price_cents: 10000, pairs: [],
+      term_price_cents: 39500, two_session: false, another_day_price_cents: 10000, another_day_same_weekday: false, pairs: [],
       addons: [{
         id: 'a1', display_name: 'Team Development', class_name: SHARED, weekdays: ['Friday'],
         price_cents: 18000, invitation_only: true, non_refundable_fee_cents: 5000,
@@ -48,12 +48,12 @@ const SAVED = {
     {
       id: 'o3', display_name: 'Punks', ages: '12–17 years', description: null, sort_order: 2,
       invitation_only: false, non_refundable_fee_cents: 5000, class_name: SHARED, location_name: null,
-      term_price_cents: 39500, two_session: false, another_day_price_cents: 9000, pairs: [], addons: [],
+      term_price_cents: 39500, two_session: false, another_day_price_cents: 9000, another_day_same_weekday: false, pairs: [], addons: [],
     },
     {
       id: 'o4', display_name: 'Team', ages: '12–17 years', description: 'Invitation only.', sort_order: 3,
       invitation_only: true, non_refundable_fee_cents: 7550, class_name: SHARED, location_name: null,
-      term_price_cents: 53000, two_session: true, another_day_price_cents: null, addons: [],
+      term_price_cents: 53000, two_session: true, another_day_price_cents: null, another_day_same_weekday: false, addons: [],
       pairs: [{ id: 'p1', main: { ...MON }, partner: { ...WED } }],
     },
   ],
