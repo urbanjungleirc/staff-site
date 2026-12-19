@@ -3,6 +3,7 @@ import {
   addCard,
   termToForm,
   copyToForm,
+  removeNominatedSession,
   formToPayload,
   toggleNominatedSession,
   nominatedPickerGroups,
@@ -183,10 +184,19 @@ describe('saving and reading back the nominated sessions', () => {
     expect(formToPayload(termToForm(older)).payload.classes[0]).not.toHaveProperty('nominated_sessions');
   });
 
-  test('"New term" from another term carries the nominated sessions', () => {
+  // Jiri, 19 Dec 2026: the old term's sessions are the wrong ones for a new term.
+  test('"New term" from another term copies the cards without their sessions or pairs', () => {
     const { id: _id, ...copy } = SAVED;
-    expect(copyToForm({ ...copy, classes: copy.classes.map(({ id: _o, ...c }) => c) }).classes[0].nominated_sessions)
-      .toEqual([FRI, MON]);
+    const form = copyToForm({ ...copy, classes: copy.classes.map(({ id: _o, ...c }) => c) });
+    expect(form.classes[0].nominated_sessions).toEqual([]);
+    expect(form.classes[1].pairs).toEqual([]);
+    expect(form.classes[0].display_name).toBe(SAVED.classes[0].display_name);
+  });
+
+  test('a session no longer in the picker can still be taken off the card', () => {
+    const card = { ...blankCard(), nominated_sessions: [FRI, MON] };
+    const key = nominatedSessionCards(card)[0].key;
+    expect(removeNominatedSession(card, key).nominated_sessions).toEqual([MON]);
   });
 });
 

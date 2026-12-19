@@ -35,6 +35,15 @@ const COPY = {
   ],
 };
 
+// A copy with its pairs picked again (they are not copied, Jiri 19 Dec 2026).
+const withPairs = (form) => {
+  form.classes[1].pairs = [
+    { key: 'p1', id: null, main: { ...MON }, partner: { ...WED } },
+    { key: 'p2', id: null, main: { ...TUE }, partner: { ...THU } },
+  ];
+  return form;
+};
+
 describe('the form filled from a copied term', () => {
   test('options (with their second-day prices), pairs and add-ons are filled; dates, windows and plans are blank', () => {
     const form = copyToForm(COPY);
@@ -51,7 +60,8 @@ describe('the form filled from a copied term', () => {
         ['Team', PUNKS, '530.00', '50.00', true],
       ]);
     expect(form.classes[0]).toMatchObject({ ages: '8–12 years', description: 'Climbing games', two_session: false });
-    expect(form.classes[1].pairs.map((p) => [p.main, p.partner])).toEqual([[MON, WED], [TUE, THU]]);
+    // Jiri, 19 Dec 2026: pairs are the old term's sessions — staff pick them again.
+    expect(form.classes[1].pairs).toEqual([]);
     expect(form.classes[0].addons).toEqual([expect.objectContaining({
       display_name: 'Team Development', class_name: PUNKS, weekdays: ['Friday'], price: '180.00', invitation_only: true, fee: '50.00',
     })]);
@@ -67,7 +77,7 @@ describe('the form filled from a copied term', () => {
   });
 
   test('once its dates are set the copy saves as a new term, with no old ids in the payload', () => {
-    const form = copyToForm(COPY);
+    const form = withPairs(copyToForm(COPY));
     Object.assign(form, {
       name: 'Term 3 2027', term_starts_on: '2027-07-20', term_ends_on: '2027-09-24',
       priority: { date: '2027-07-01', time: '08:00' }, public: { date: '2027-07-08', time: '08:00' },
@@ -107,7 +117,7 @@ describe('pairs and add-ons whose sessions are missing, after the read', () => {
   });
 
   test('each missing pair and add-on is named with its option and what is missing', () => {
-    expect(copyProblems(copyToForm(COPY), READ)).toEqual([
+    expect(copyProblems(withPairs(copyToForm(COPY)), READ)).toEqual([
       'Stone Monkeys — add-on Team Development: Punks in the Gym has no sessions on Friday in the sessions read for this term — choose another session.',
       'Team — pair Team · Tuesday 5:00 pm · Main + Team · Thursday 5:00 pm · Main: '
         + 'Team · Thursday 5:00 pm · Main is not in the sessions read for this term — choose another.',
