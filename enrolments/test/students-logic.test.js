@@ -415,3 +415,11 @@ describe('changeNote — what an update does to a child already on the list', ()
     expect(changeNote({ full_name: 'Mia Nguyen', email: 'm@example.com', classes: ['Kids'] })).toBe('');
   });
 });
+
+describe('importSummaryText — the database figures win over the preview', () => {
+  test('uses confirm result when present, else the preview counts', async () => {
+    const { importSummaryText } = await import('../students-logic.js');
+    expect(importSummaryText({ new: 5, changed: 2 }, { inserted: 4, updated: 1 })).toBe('Added 4, updated 1.');
+    expect(importSummaryText({ new: 5, changed: 2 })).toBe('Added 5, updated 2.');
+  });
+});

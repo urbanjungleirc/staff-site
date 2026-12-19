@@ -887,12 +887,12 @@
           try {
             const path = `${this.termPath()}/import/${encodeURIComponent(this.importRun.id)}/confirm`;
             const counts = this.importRun.preview?.counts;
-            await this.api(path, { method: 'POST' });
+            const res = await this.api(path, { method: 'POST' });
             this.importRun = null;
             this.ticked = [];
             this.pickerClosed = true;
             await this.loadList();
-            this.importDone = window.enrolmentStudentsLogic.importSummaryText(counts);
+            this.importDone = window.enrolmentStudentsLogic.importSummaryText(counts, res?.result);
           } catch (e) {
             this.importError = e.status === 409
               ? `Not confirmed — ${e.message}. Preview the import again.`

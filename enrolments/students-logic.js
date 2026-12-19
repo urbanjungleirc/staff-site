@@ -66,9 +66,14 @@ export function changeNote(row) {
   return parts.length ? `(${parts.join('; ')})` : '';
 }
 
-/** After a confirmed import, from the confirmed preview's counts. */
-export function importSummaryText(counts) {
-  return `Added ${counts?.new ?? 0}, updated ${counts?.changed ?? 0}.`;
+/**
+ * After a confirmed import: what the database reports (`result` from confirm),
+ * else the confirmed preview's counts.
+ */
+export function importSummaryText(counts, result) {
+  const added = result?.inserted ?? counts?.new ?? 0;
+  const updated = result?.updated ?? counts?.changed ?? 0;
+  return `Added ${added}, updated ${updated}.`;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
