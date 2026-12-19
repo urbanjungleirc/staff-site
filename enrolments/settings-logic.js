@@ -198,7 +198,14 @@ const classToForm = (c) => ({
     invitation_only: a.invitation_only === true,
     fee: centsToDollars(a.non_refundable_fee_cents), // '' = the term's (vouchers#184)
   })),
+  // A one-day option's nominated session groups (vouchers#200), staff's order;
+  // null when the read has none, so the save leaves the Worker's default.
+  nominated_sessions: nominatedToForm(c),
 });
+
+const nominatedToForm = (c) => (c.two_session === true || !Array.isArray(c.nominated_sessions)
+  ? null
+  : c.nominated_sessions.map(groupFromRow));
 
 /** A saved term (Worker shape) → the form. */
 export function termToForm(term) {
@@ -333,6 +340,7 @@ export function formToPayload(form) {
       another_day_same_weekday: sameDaySecondOf(c),
       pairs: pairs.map((p) => ({ ...(p.id ? { id: p.id } : {}), main: { ...p.main }, partner: { ...p.partner } })),
       addons,
+      ...nominatedToPayload(c),
     };
   });
 
@@ -370,6 +378,16 @@ export function formToPayload(form) {
       classes,
     },
   };
+}
+
+/**
+ * A one-day card's nominated sessions (vouchers#200) → `{nominated_sessions}`,
+ * empty included (the Worker refuses it, naming the card); nothing for a
+ * two-day card or one read without a set (the Worker then keeps its default).
+ */
+function nominatedToPayload(c) {
+  if (c.two_session === true || !Array.isArray(c.nominated_sessions)) return {};
+  return { nominated_sessions: c.nominated_sessions.map(groupFromRow) };
 }
 
 /**
@@ -423,6 +441,7 @@ function newOption(className, displayName) {
     same_day_second: false, // vouchers#201
     pairs: [],
     addons: [],
+    nominated_sessions: null, // none picked yet: the first click starts the card's list (vouchers#200)
   };
 }
 
@@ -565,15 +584,40 @@ function noSecondDay(sessions, sameDay) {
 const andList = (names) => (names.length < 2 ? names.join('')
   : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
+const trimmedGroup = (g) => ({ ...g, class_name: String(g?.class_name ?? '').trim() });
+
 /**
- * The staff-only note on a card whose Clubworx class another option in the
- * term also uses — they share its places — or null. Never sent to parents.
+ * The session groups a card sells, for "Shares places with" (vouchers#202):
+ * a two-day card's pair groups; a one-day card's nominated sessions. A one-day
+ * card without a nominated list yet (not loaded, or a new card) sells every
+ * group of its class, as the Worker defaults it: `{ wholeClass }`.
+ */
+function placesOf(option) {
+  if (option?.two_session) {
+    const groups = (option.pairs ?? []).flatMap((p) => [p.main, p.partner]).filter(Boolean);
+    return { groups: groups.map(trimmedGroup) };
+  }
+  if (Array.isArray(option?.nominated_sessions)) return { groups: option.nominated_sessions.map(trimmedGroup) };
+  return { wholeClass: String(option?.class_name ?? '').trim() };
+}
+
+function sharePlaces(a, b) {
+  if (a.wholeClass !== undefined && b.wholeClass !== undefined) return a.wholeClass !== '' && a.wholeClass === b.wholeClass;
+  if (a.wholeClass !== undefined) return a.wholeClass !== '' && b.groups.some((g) => g.class_name === a.wholeClass);
+  if (b.wholeClass !== undefined) return sharePlaces(b, a);
+  const keys = new Set(a.groups.map(groupKey));
+  return b.groups.some((g) => keys.has(groupKey(g)));
+}
+
+/**
+ * The staff-only note on a card that has a session group in common with
+ * another option in the term — they share its places (vouchers#202; a class
+ * in common is not enough) — or null. Never sent to parents.
  */
 export function sharesPlacesNote(options, option) {
-  const name = String(option?.class_name ?? '').trim();
-  if (!name) return null;
+  const mine = placesOf(option);
   const others = (options ?? [])
-    .filter((o) => o !== option && String(o.class_name ?? '').trim() === name)
+    .filter((o) => o !== option && sharePlaces(mine, placesOf(o)))
     .map((o) => String(o.display_name ?? '').trim() || o.class_name);
   return others.length ? `Shares places with ${andList(others)}` : null;
 }
@@ -661,6 +705,51 @@ export function locationChoices(classes) {
 export function classesForLayout(clubworxClasses, savedTerm) {
   if (clubworxClasses?.length) return clubworxClasses;
   return savedTerm?.saved_classes ?? [];
+}
+
+// ── A one-day card's nominated sessions (vouchers#200) ───────────────────
+
+/** Whether `group` (a picker row or a session group) is among the card's nominated sessions. */
+export function isNominated(option, group) {
+  const key = groupKey(groupFromRow(group));
+  return (option?.nominated_sessions ?? []).some((g) => groupKey(g) === key);
+}
+
+/**
+ * The card with `row` (a picker row) nominated, or un-nominated when it already
+ * was; the others stay. The card's class (its starting class) follows its first
+ * nominated session, and is kept when none is left.
+ */
+export function toggleNominatedSession(option, row) {
+  const group = groupFromRow(row);
+  const current = option.nominated_sessions ?? [];
+  const nominated = isNominated(option, group)
+    ? current.filter((g) => groupKey(g) !== groupKey(group))
+    : [...current, group];
+  return { ...option, nominated_sessions: nominated, class_name: nominated[0]?.class_name ?? option.class_name };
+}
+
+/** The card's nominated sessions as mini-cards, staff's order, each with its class (listed under the picker). */
+export function nominatedSessionCards(option) {
+  return (option?.nominated_sessions ?? []).map((g) => ({
+    key: groupKey(g),
+    day: String(g.weekday).slice(0, 3),
+    time: clock(g.start_time),
+    location: g.location_name ?? null,
+    class_name: g.class_name,
+  }));
+}
+
+/**
+ * The one-day card's session picker: every class's session groups by weekday
+ * (groupSessionsByWeekday), narrowed by `location` (vouchers#193), each row
+ * marked `nominated` when the card offers it.
+ */
+export function nominatedPickerGroups(classes, option, location = null) {
+  return groupSessionsByWeekday(classes, { location }).map((day) => ({
+    ...day,
+    sessions: day.sessions.map((s) => ({ ...s, nominated: isNominated(option, s) })),
+  }));
 }
 
 // ── Pairs of a two-day option (vouchers#171) ─────────────────────────────

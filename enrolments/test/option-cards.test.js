@@ -242,6 +242,39 @@ describe('the staff-only "Shares places with" note', () => {
     expect(sharesPlacesNote(classes, classes[5])).toBeNull();
   });
 
+  // vouchers#202: places are counted per Clubworx session, so cards share places
+  // when they nominate a session group in common, not merely a class.
+  const withExtraCard = () => {
+    const classes = addCard(termToForm(SAVED).classes);
+    Object.assign(classes[4], { display_name: 'Punks Wednesday', class_name: SHARED });
+    return classes;
+  };
+
+  test('two cards on the same class with no nominated session in common share nothing; a session in common shares', () => {
+    const classes = withExtraCard();
+    classes[2].nominated_sessions = [{ ...MON }];
+    classes[4].nominated_sessions = [{ ...WED }];
+    // Team's pair runs on both days, so it still shares with each.
+    expect(sharesPlacesNote(classes, classes[2])).toBe('Shares places with Team');
+    expect(sharesPlacesNote(classes, classes[4])).toBe('Shares places with Team');
+
+    classes[4].nominated_sessions = [{ ...WED }, { ...MON }];
+    expect(sharesPlacesNote(classes, classes[2])).toBe('Shares places with Team and Punks Wednesday');
+  });
+
+  test('a session nominated from a differently named class shares with that class\'s cards', () => {
+    const classes = termToForm(SAVED).classes;
+    classes[0].nominated_sessions = [{ class_name: 'Wombats', weekday: 'Monday', start_time: '16:00', location_name: null }, { ...WED }];
+    expect(sharesPlacesNote(classes, classes[0])).toBe('Shares places with Punks and Team');
+    expect(sharesPlacesNote(classes, classes[2])).toBe('Shares places with Wombats and Team');
+  });
+
+  test('a two-day card shares through its pairs: no pair on a shared session, no note', () => {
+    const classes = termToForm(SAVED).classes;
+    classes[2].nominated_sessions = [{ ...MON, start_time: '18:00' }];
+    expect(sharesPlacesNote(classes, classes[3])).toBeNull();
+  });
+
   test('is never sent to the Worker', () => {
     const { payload } = formToPayload(termToForm(SAVED));
     expect(JSON.stringify(payload)).not.toMatch(/[Ss]hares places/);
