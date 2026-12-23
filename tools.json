@@ -76,6 +76,15 @@
       ]
     },
     {
+      "type": "tool",
+      "id": "sls-shop",
+      "name": "SLS Shop Orders",
+      "description": "Summer Lead Series merch: hand over orders, get the totals to order from the supplier, and set up products.",
+      "shortName": "SLS",
+      "path": "sls-shop/",
+      "category": "Operations"
+    },
+    {
       "type": "group",
       "id": "vouchers",
       "name": "Vouchers",
