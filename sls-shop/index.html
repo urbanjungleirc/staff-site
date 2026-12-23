@@ -1,0 +1,504 @@
+<!--
+  SLS shop: orders to hand over, totals for the supplier, and the products on sale.
+
+  Spec: docs/superpowers/specs/2026-12-22-sls-shop-preorders-design.md in the
+  vouchers hub. Data from the uj-payments Worker (/v1/staff/merch) through the
+  payments proxy. The decisions are in logic.js (unit tested); bump its `?v=`
+  whenever it gains or renames an export.
+-->
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>SLS shop orders - staff portal</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Crect%20width='24'%20height='24'%20rx='6'%20fill='%238b1c23'/%3E%3Cpath%20d='M5%208h14l1%2012H4zM9%2010V7a3%203%200%20016%200v3'%20fill='none'%20stroke='%23fff'%20stroke-width='1.8'%20stroke-linejoin='round'/%3E%3C/svg%3E">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            uj: { DEFAULT: '#8b1c23', dark: '#6b181e', light: '#ab2930' }
+          },
+          fontFamily: {
+            sans: ['"Inter"', '"Segoe UI"', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          borderRadius: {
+            card: '18px',
+          }
+        }
+      }
+    }
+  </script>
+  <!-- Above the Alpine tag on purpose: module scripts run in document order. -->
+  <script type="module">
+    import * as logic from './logic.js?v=1';
+    import * as calendar from '../school-booking/calendar.js?v=8';
+    import { datePickerState } from '../enrolments/date-picker.js?v=1';
+    import { confirmDialogState } from '../enrolments/confirm-dialog.js?v=1';
+    import { resizeImage } from '../vouchers/image-pipeline.js?v=2';
+    window.slsShop = { logic, calendar, datePickerState, confirmDialogState, resizeImage };
+  </script>
+  <!-- Pinned with SRI (vouchers#227): bump the version and the hash together. -->
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.6/dist/cdn.min.js" integrity="sha384-xIMl+lkjsDN8G/RIDBscY4bn6EwDgUiYfxXAt02gtaARqjJCvekwd9j1fMnY6n5x" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="../enrolments/controls.css?v=2">
+  <style>
+    [x-cloak] { display: none !important; }
+    :root { --uj: #8b1c23; --border-soft: rgba(31, 41, 55, 0.08); }
+    .hub-header {
+      background:
+        radial-gradient(circle at 20% -20%, rgba(171, 49, 57, 0.32), transparent 55%),
+        linear-gradient(145deg, rgba(107, 24, 30, 0.95), rgba(139, 28, 35, 0.92));
+    }
+    .header-icon {
+      width: 58px;
+      height: 58px;
+      border-radius: 18px;
+      color: var(--uj);
+      background: linear-gradient(135deg, #f4d4d8, #e0a9b0);
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      box-shadow: 0 12px 24px -10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .header-icon svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .panel { background: #fff; border: 1px solid var(--border-soft); border-radius: 18px; box-shadow: 0 12px 30px -24px rgba(15, 23, 42, 1); padding: 28px 32px; }
+    .notice { border-radius: 12px; padding: 10px 14px; font-size: 0.875rem; line-height: 1.5; margin-bottom: 18px; }
+    .notice.error { background: #ffe4e6; color: #9f1239; }
+    .notice.warn { background: #fef3c7; color: #78350f; }
+    .notice.ok { background: #d1fae5; color: #065f46; }
+    .notice.info { background: #e0f2fe; color: #075985; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border-soft); margin-bottom: 20px; }
+    .tab { padding: 10px 16px; font-weight: 600; font-size: 0.92rem; color: #4b5563; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+    .tab[aria-selected="true"] { color: var(--uj); border-color: var(--uj); }
+    .chip { padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(31, 41, 55, 0.15); font-size: 0.82rem; font-weight: 600; color: #374151; background: #fff; }
+    .chip[aria-pressed="true"] { background: var(--uj); border-color: var(--uj); color: #fff; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 15px; border-radius: 12px; font-size: 0.875rem; font-weight: 600; border: 1px solid rgba(31, 41, 55, 0.18); background: #fff; color: #1f2937; }
+    .btn:hover:not(:disabled) { border-color: var(--uj); color: var(--uj); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.main { background: var(--uj); border-color: var(--uj); color: #fff; }
+    .btn.main:hover:not(:disabled) { background: #6b181e; color: #fff; }
+    .btn.small { padding: 6px 11px; font-size: 0.8rem; }
+    .field { display: block; font-size: 0.82rem; font-weight: 600; color: #374151; }
+    .field input, .field textarea { display: block; width: 100%; margin-top: 5px; padding: 9px 12px; border: 1px solid rgba(31, 41, 55, 0.18); border-radius: 12px; font-size: 0.875rem; font-weight: 400; color: #1f2937; background: #fff; }
+    .search:focus, .field input:focus, .field textarea:focus { outline: none; border-color: var(--uj); box-shadow: 0 0 0 3px rgba(139, 28, 35, 0.14); }
+    .search { width: 100%; padding: 10px 14px; border: 1px solid rgba(31, 41, 55, 0.18); border-radius: 12px; font-size: 0.92rem; }
+    .order { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) auto; gap: 8px 24px; padding: 16px 0; border-top: 1px solid var(--border-soft); font-size: 0.875rem; color: #4b5563; }
+    .order b { color: #111827; font-weight: 600; }
+    .order .acts { display: flex; flex-direction: column; gap: 6px; align-items: stretch; min-width: 150px; }
+    .totals { border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+    .totals th, .totals td { padding: 8px 14px; border: 1px solid rgba(31, 41, 55, 0.12); text-align: center; }
+    .totals th:first-child { text-align: left; }
+    .totals .sum { font-weight: 700; background: #faf5f5; }
+    .tick { appearance: none; width: 20px; height: 20px; flex: none; border: 1.5px solid rgba(31, 41, 55, 0.3); border-radius: 6px; background: #fff; cursor: pointer; }
+    .tick:checked { border-color: var(--uj); background: var(--uj) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12l5 5 9-10' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat; }
+    .tick:focus-visible { outline: 2px solid var(--uj); outline-offset: 2px; }
+    @media (max-width: 760px) {
+      .panel { padding: 20px 16px; }
+      .order { grid-template-columns: 1fr; }
+      .order .acts { flex-direction: row; flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<!-- No x-init calling init(): Alpine calls a component's own init() (vouchers#70). -->
+<body class="bg-neutral-100 text-neutral-900 min-h-screen antialiased font-sans" x-data="slsShopPage()" x-cloak>
+  <header class="hub-header text-white">
+    <div class="max-w-[1180px] mx-auto px-6 pt-10 pb-16 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
+      <div class="flex items-center gap-4">
+        <div class="header-icon"><svg viewBox="0 0 24 24"><path d="M5 8h14l1 12H4zM9 10V7a3 3 0 016 0v3"/></svg></div>
+        <div>
+          <h1 class="text-3xl sm:text-4xl font-bold tracking-tight leading-none">SLS shop orders</h1>
+          <p class="text-sm text-white/75 mt-2" x-show="shop" x-text="`Orders: ${figures().orders}. Items: ${figures().items}. Taken: ${figures().taken}.`"></p>
+        </div>
+      </div>
+      <nav class="flex gap-2 flex-wrap">
+        <a href="https://sls.urbanjungleirc.com/shop" target="_blank" rel="noopener" class="px-4 py-2 rounded-xl border border-white/30 bg-white/[0.12] hover:bg-white/[0.22] text-[0.9rem] font-semibold">Open the shop page</a>
+        <a href="/" class="px-4 py-2 rounded-xl border border-white/30 bg-white/[0.12] hover:bg-white/[0.22] text-[0.9rem] font-semibold">Back to the hub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-[1180px] mx-auto w-full px-4 pb-10 -mt-10">
+    <div class="panel">
+      <div x-show="message" class="notice" :class="message?.tone" x-text="message?.text" role="status"></div>
+      <div x-show="loading" class="py-10 text-center text-sm text-neutral-600">Loading…</div>
+
+      <template x-if="shop">
+        <div>
+          <div class="notice" :class="logic().shopNotice(products).tone" x-text="logic().shopNotice(products).text"></div>
+          <div class="tabs" role="tablist">
+            <template x-for="t in [['orders', 'Orders'], ['totals', 'Supplier totals'], ['setup', 'Setup']]" :key="t[0]">
+              <button type="button" class="tab" role="tab" :aria-selected="tab === t[0] ? 'true' : 'false'" @click="tab = t[0]" x-text="t[1]"></button>
+            </template>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 mb-4" x-show="tab !== 'setup' && ordered().length > 1" role="group" aria-label="Product">
+            <template x-for="p in [{ id: null, name: 'All products' }, ...ordered()]" :key="p.id ?? 'all'">
+              <button type="button" class="chip" :aria-pressed="productId === p.id ? 'true' : 'false'" @click="productId = p.id" x-text="p.name"></button>
+            </template>
+          </div>
+
+          <!-- Orders -->
+          <div x-show="tab === 'orders'">
+            <input class="search" type="search" x-model="query" placeholder="Name, email, mobile or order number" aria-label="Search orders">
+            <div class="flex flex-wrap items-center gap-2 my-4">
+              <template x-for="f in logic().FILTERS" :key="f.key">
+                <button type="button" class="chip" :aria-pressed="filter === f.key ? 'true' : 'false'" @click="filter = f.key" x-text="`${f.label} (${logic().findOrders(orders, f.key, '', productId).length})`"></button>
+              </template>
+              <span class="grow"></span>
+              <button type="button" class="btn" @click="exportCsv()" :disabled="busy">Export CSV</button>
+              <button type="button" class="btn main" @click="sendReady()" :disabled="busy || !logic().readyToSend(orders, productId).length">
+                <span class="spinner" x-show="sending"></span>
+                <span x-text="sending || `Email ready for pickup (${logic().readyToSend(orders, productId).length})`"></span>
+              </button>
+            </div>
+            <p x-show="!shown().length" class="py-8 text-center text-sm text-neutral-600" x-text="orders.length ? 'No orders match.' : 'No orders yet.'"></p>
+            <template x-for="o in shown()" :key="o.id">
+              <div class="order">
+                <div>
+                  <b x-text="o.customer_name"></b>
+                  <div x-text="o.order_number + ', paid ' + logic().perthStamp(o.paid_at)"></div>
+                  <div class="break-all" x-text="o.customer_email"></div>
+                  <div x-text="o.customer_phone"></div>
+                </div>
+                <div>
+                  <template x-for="(i, n) in o.items" :key="n"><div><b x-text="i.quantity + ' × '"></b><span x-text="[i.name, i.colour, i.size].filter(Boolean).join(', ')"></span></div></template>
+                  <div class="mt-1" x-text="logic().money(o.total_cents)"></div>
+                  <div class="text-rose-800 font-medium" x-show="o.status === 'refunded'" x-text="`Refunded ${logic().perthStamp(o.refunded_at)}`"></div>
+                  <div class="text-emerald-800 font-medium" x-show="o.collected_at" x-text="`Collected ${logic().perthStamp(o.collected_at)}`"></div>
+                  <div class="text-sky-800" x-show="o.ready_sent_at && !o.collected_at" x-text="`Told it is ready ${logic().perthStamp(o.ready_sent_at)}`"></div>
+                  <div class="text-amber-800 font-medium" x-show="o.status === 'paid' && logic().emailProblem(o)" x-text="logic().emailProblem(o)"></div>
+                </div>
+                <div class="acts" x-show="o.status === 'paid'">
+                  <button type="button" class="btn small" :class="o.collected_at ? '' : 'main'" :disabled="busy" @click="collect(o)" x-text="o.collected_at ? 'Undo collected' : 'Mark collected'"></button>
+                  <button type="button" class="btn small" :disabled="busy" @click="resend(o)" x-text="o.ready_sent_at ? 'Resend ready email' : 'Resend confirmation'"></button>
+                  <button type="button" class="btn small" x-show="canRefund" :disabled="busy" @click="refunded(o)">Mark refunded</button>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <!-- Supplier totals -->
+          <div x-show="tab === 'totals'">
+            <p class="text-sm text-neutral-600 mb-5" x-text="products.some((p) => p.state === 'open' && (!productId || p.id === productId)) ? 'Still on sale, so these numbers can grow. Refunds are left out.' : 'Every paid item, refunds left out.'"></p>
+            <p x-show="!totals().length" class="py-8 text-center text-sm text-neutral-600">Nothing ordered yet.</p>
+            <template x-for="one in totals()" :key="one.key">
+              <section class="mb-8 overflow-x-auto">
+                <h2 class="text-lg font-bold mb-3" x-text="`${one.name}: ${one.total}`"></h2>
+                <table class="totals">
+                  <thead><tr><th>Colour</th><template x-for="s in one.sizes" :key="s"><th x-text="s"></th></template><th class="sum">Total</th></tr></thead>
+                  <tbody>
+                    <template x-for="r in one.rows" :key="r.colour">
+                      <tr><th x-text="r.colour"></th><template x-for="(n, i) in r.counts" :key="i"><td x-text="n || ''"></td></template><td class="sum" x-text="r.total"></td></tr>
+                    </template>
+                    <tr class="sum"><th>Total</th><template x-for="(n, i) in one.sizeTotals" :key="i"><td x-text="n"></td></template><td x-text="one.total"></td></tr>
+                  </tbody>
+                </table>
+              </section>
+            </template>
+          </div>
+
+          <!-- Setup -->
+          <div x-show="tab === 'setup'">
+            <div class="flex items-center justify-between gap-4 mb-4">
+              <h2 class="text-lg font-bold" x-text="!productF ? 'Products' : productF.id ? 'Edit product' : 'Add a product'"></h2>
+              <button type="button" class="btn" x-show="!productF" @click="edit(null)">Add a product</button>
+            </div>
+            <p x-show="!products.length && !productF" class="py-4 text-sm text-neutral-600">No products yet. Add the first one.</p>
+            <template x-for="p in products" :key="p.id">
+              <div class="flex flex-wrap items-center gap-x-5 gap-y-3 py-3 border-t border-neutral-200 text-sm" x-show="!productF">
+                <label class="flex items-center gap-2 font-semibold w-24"><input type="checkbox" class="tick" :checked="p.is_online" :disabled="busy" @change="setOnline(p, $el)" :aria-label="`${p.name} online`">Online</label>
+                <div class="grow basis-64">
+                  <span class="font-semibold" x-text="`${p.name}, ${logic().money(p.price_cents)}`"></span>
+                  <span class="font-medium ml-2" :class="logic().productBadge(p).tone" x-text="logic().productBadge(p).text"></span>
+                  <div class="text-neutral-600" x-text="logic().productFacts(p)"></div>
+                </div>
+                <button type="button" class="btn small" :disabled="busy" @click="edit(p)">Edit</button>
+              </div>
+            </template>
+            <template x-if="productF">
+              <form @submit.prevent="saveProduct()" class="grid gap-4 max-w-[720px]">
+                <div class="grid sm:grid-cols-[1fr_140px_100px] gap-4">
+                  <label class="field">Product<input x-model="productF.name" maxlength="80" placeholder="Jersey"></label>
+                  <label class="field">Price ($)<input x-model="productF.price" inputmode="decimal" placeholder="35.00"></label>
+                  <label class="field">Position<input x-model="productF.sort_order" inputmode="numeric"></label>
+                </div>
+                <label class="flex items-center gap-3 text-sm font-semibold"><input type="checkbox" class="tick" x-model="productF.is_online">Online (customers can see it)</label>
+                <div class="flex flex-wrap gap-4 items-end">
+                  <div>
+                    <div class="field mb-[5px]">Available until</div>
+                    <div class="dp-anchor">
+                      <button type="button" class="dp-field" :aria-expanded="datePicker === 'day' ? 'true' : 'false'" @click="toggleDatePicker('day')">
+                        <span :class="productF?.day ? '' : 'dp-unset'" x-text="productF?.day ? logic().dayText(productF.day) : 'No end date'"></span>
+                      </button>
+                      <div class="dp-dropdown" x-show="datePicker === 'day'" role="dialog" aria-label="Available until" @click.outside="closeDatePicker('day')" @keydown.escape.window="closeDatePicker('day')">
+                        <div class="dp-header">
+                          <button type="button" class="dp-nav" aria-label="Previous month" @click="stepMonth(-1)">&#8592;</button>
+                          <span class="dp-month-label" x-text="monthText()"></span>
+                          <button type="button" class="dp-nav" aria-label="Next month" @click="stepMonth(1)">&#8594;</button>
+                        </div>
+                        <div class="dp-weekdays"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+                        <div class="dp-grid">
+                          <template x-for="cell in monthCells()" :key="cell.key">
+                            <button type="button"
+                              :class="cell.empty ? 'dp-day dp-empty' : 'dp-day' + (cell.selected ? ' dp-selected' : cell.today ? ' dp-today' : '')"
+                              :disabled="cell.disabled" :aria-label="cell.label" @click="cell.empty || pickDay(cell.iso)"
+                              x-text="cell.day"></button>
+                          </template>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <label class="field w-28" x-show="productF.day">Time (Perth)<input x-model="productF.time" placeholder="17:00" maxlength="5"></label>
+                  <button type="button" class="btn small mb-1" x-show="productF.day" @click="productF.day = ''">Clear date</button>
+                  <label class="field w-44">Most to sell, in total<input x-model="productF.max" inputmode="numeric" placeholder="No limit"></label>
+                </div>
+                <label class="field">Description<textarea x-model="productF.description" rows="3" maxlength="1000"></textarea></label>
+                <label class="field">Sizes, separated by commas (blank if it has none)<input x-model="productF.sizes" placeholder="XS, S, M, L, XL, 2XL"></label>
+                <div>
+                  <div class="field mb-2">Photo</div>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <img x-show="productF.image_url" :src="productF.image_url" alt="" class="h-20 rounded-lg border border-neutral-200">
+                    <label class="btn small cursor-pointer focus-within:border-uj">Upload<input type="file" class="sr-only" accept="image/png,image/jpeg,image/webp" :disabled="busy" @change="upload($el, productF)"></label>
+                    <button type="button" class="btn small" x-show="productF.image_url" @click="productF.image_url = ''">Remove photo</button>
+                  </div>
+                </div>
+                <div class="grid gap-3">
+                  <template x-for="(c, i) in productF.colours" :key="i">
+                    <div class="flex flex-wrap gap-3 items-end">
+                      <label class="field grow basis-40">Colour<input x-model="c.name" maxlength="40"></label>
+                      <label class="field w-32"><span class="inline-flex items-center gap-2">Code <i class="inline-block w-4 h-4 rounded-full border border-neutral-400" :style="{ background: c.hex }"></i></span><input x-model="c.hex" maxlength="7" placeholder="#111111"></label>
+                      <img x-show="c.image_url" :src="c.image_url" alt="" class="h-10 rounded border border-neutral-200">
+                      <label class="btn small mb-1 cursor-pointer focus-within:border-uj">Colour photo<input type="file" class="sr-only" accept="image/png,image/jpeg,image/webp" :disabled="busy" @change="upload($el, c)"></label>
+                      <button type="button" class="btn small mb-1" @click="productF.colours.splice(i, 1)">Remove</button>
+                    </div>
+                  </template>
+                  <div><button type="button" class="btn small" @click="productF.colours.push({ name: '', hex: '#141316', image_url: '' })">Add a colour</button></div>
+                </div>
+                <div class="flex gap-2"><button class="btn main" :disabled="busy">Save product</button><button type="button" class="btn" @click="productF = null">Cancel</button></div>
+              </form>
+            </template>
+
+            <form @submit.prevent="saveShop()" x-show="!productF" class="grid gap-4 max-w-[720px] mt-12">
+              <h2 class="text-lg font-bold">Page</h2>
+              <label class="field">Title, shown under "Summer Lead Series"<input x-model="shopF.title" maxlength="60" placeholder="2027 merch"></label>
+              <label class="field">Introduction<textarea x-model="shopF.intro" rows="3" maxlength="1000"></textarea></label>
+              <label class="field">Pickup note (on the page and in the confirmation email)<textarea x-model="shopF.pickup_note" rows="2" maxlength="500"></textarea></label>
+              <div class="grid gap-3">
+                <div class="field">Sponsors, in the order shown. A white logo on a clear background looks best.</div>
+                <template x-for="(s, i) in shopF.sponsors" :key="i">
+                  <div class="flex flex-wrap gap-3 items-end">
+                    <span class="block h-11 w-24 rounded-lg bg-neutral-900 p-1.5"><img x-show="s.image_url" :src="s.image_url" alt="" class="h-full w-full object-contain"></span>
+                    <label class="field grow basis-40">Name (optional)<input x-model="s.name" maxlength="80"></label>
+                    <label class="field grow basis-40">Link (optional)<input x-model="s.link_url" maxlength="500" placeholder="https://"></label>
+                    <label class="btn small mb-1 cursor-pointer focus-within:border-uj">Logo<input type="file" class="sr-only" accept="image/png,image/jpeg,image/webp" :disabled="busy" @change="upload($el, s)"></label>
+                    <button type="button" class="btn small mb-1" @click="shopF.sponsors.splice(i, 1)">Remove</button>
+                  </div>
+                </template>
+                <div><button type="button" class="btn small" @click="shopF.sponsors.push({ name: '', image_url: '', link_url: '' })">Add a sponsor</button></div>
+              </div>
+              <div><button class="btn main" :disabled="busy">Save page</button></div>
+            </form>
+          </div>
+        </div>
+      </template>
+    </div>
+  </main>
+
+  <div class="confirm-backdrop" x-show="confirmBox" @keydown.escape.window="answerConfirm(false)" @click.self="answerConfirm(false)">
+    <div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">
+      <p id="confirm-text" class="confirm-text" x-text="confirmBox?.text"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn" @click="answerConfirm(false)">Cancel</button>
+        <button type="button" class="btn main" x-ref="confirmOk" @click="answerConfirm(true)" x-effect="confirmBox && $nextTick(() => $refs.confirmOk.focus())" x-text="confirmBox?.okLabel"></button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Access authenticates every call through the proxy; localhost has no Access
+    // in front of it, so it keeps the shared-secret path (as deposits.html).
+    const IS_LOCAL = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    const WORKER = IS_LOCAL ? (new URLSearchParams(window.location.search).get('worker') || 'http://localhost:8787') : '/api/payments';
+
+    function slsShopPage() {
+      const lib = window.slsShop;
+      return {
+        ...(lib ? lib.confirmDialogState() : { confirmBox: null, answerConfirm() {} }),
+        ...(lib ? lib.datePickerState({
+          calendar: () => lib.calendar,
+          read() { return this.productF?.day ?? ''; },
+          write(key, day) { this.productF.day = day; },
+        }) : { datePicker: null }),
+        loading: true, busy: false, sending: '', message: null,
+        shop: null, products: [], orders: [], canRefund: false, productId: null,
+        tab: 'orders', filter: 'waiting', query: '',
+        shopF: null, productF: null,
+
+        logic() { return lib.logic; },
+        figures() { return lib.logic.summary(this.orders, this.productId); },
+        shown() { return lib.logic.findOrders(this.orders, this.filter, this.query, this.productId); },
+        totals() { return lib.logic.supplierTotals(this.orders, this.products, this.productId); },
+        ordered() { return lib.logic.orderedProducts(this.orders, this.products); },
+
+        async init() {
+          if (!lib) {
+            this.loading = false;
+            this.message = { tone: 'error', text: 'Part of this page did not load. Reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac).' };
+            return;
+          }
+          if (IS_LOCAL && window.location.hash.length > 1) {
+            localStorage.setItem('uj_staff_secret', window.location.hash.slice(1));
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+          }
+          await this.run(() => this.load());
+          this.loading = false;
+        },
+
+        async load() {
+          const data = await (await this.api('')).json();
+          this.products = data.products;
+          this.orders = data.orders;
+          this.canRefund = data.can_refund;
+          this.shopF = lib.logic.shopForm(data.shop);
+          this.shop = data.shop;
+        },
+
+        async api(path, body) {
+          const headers = IS_LOCAL ? { 'X-Staff-Secret': localStorage.getItem('uj_staff_secret') || '' } : {};
+          if (body) headers['Content-Type'] = 'application/json';
+          const res = await fetch(`${WORKER}/v1/staff/merch${path}`, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers });
+          if (res.ok) return res;
+          const parsed = await res.json().catch(() => null);
+          throw new Error(res.status === 401 ? 'Your sign-in has expired. Reload the page.' : parsed?.error || `Something went wrong (${res.status}).`);
+        },
+
+        /** One action at a time; its failure is shown, never swallowed. */
+        async run(work) {
+          if (this.busy) return;
+          this.busy = true;
+          this.message = null;
+          try {
+            await work();
+          } catch (e) {
+            this.message = { tone: 'error', text: e.message };
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } finally {
+            this.busy = false;
+          }
+        },
+
+        replace(order) { this.orders = this.orders.map((o) => (o.id === order.id ? order : o)); },
+        async act(order, action, body, text) {
+          await this.run(async () => {
+            this.replace(await (await this.api(`/orders/${order.id}/${action}`, body)).json());
+            this.message = { tone: 'ok', text };
+          });
+        },
+
+        collect(o) {
+          const collected = !o.collected_at;
+          return this.act(o, 'collected', { collected }, `${o.order_number} (${o.customer_name}) marked ${collected ? 'collected' : 'not collected'}.`);
+        },
+        resend(o) {
+          return this.act(o, 'email', { kind: o.ready_sent_at ? 'ready' : 'confirmation' }, `Email sent to ${o.customer_email}.`);
+        },
+        async refunded(o) {
+          if (!(await this.askConfirm(`This does not return any money. Refund ${lib.logic.money(o.total_cents)} in the Stripe dashboard first.\n\nMarking ${o.order_number} (${o.customer_name}) refunded takes its items out of the supplier totals, puts them back on sale if the product has a limit, and cannot be undone here.`, 'Mark refunded'))) return;
+          await this.act(o, 'refunded', {}, `${o.order_number} marked refunded.`);
+        },
+
+        async sendReady() {
+          const list = lib.logic.readyToSend(this.orders, this.productId);
+          const mixed = lib.logic.mixedOrders(list, this.productId);
+          if (!(await this.askConfirm(`Email ${list.length} ${list.length === 1 ? 'person' : 'people'} that their whole order is ready to collect?${mixed ? `\n\n${mixed} of these ${mixed === 1 ? 'orders also has' : 'orders also have'} other products in it.` : ''}`, 'Send emails'))) return;
+          await this.run(async () => {
+            let sent = 0;
+            const failed = [];
+            let quota = false;
+            try {
+              for (const batch of lib.logic.chunk(list.map((o) => o.id), 20)) {
+                this.sending = `Sending, ${sent} of ${list.length} done`;
+                const r = await (await this.api('/ready', { order_ids: batch })).json();
+                sent += r.sent;
+                failed.push(...r.failed.map((f) => f.order_number));
+                if (r.quota) { quota = true; break; }
+              }
+            } finally {
+              this.sending = '';
+              await this.load();
+            }
+            this.message = failed.length || quota
+              ? { tone: 'warn', text: `${sent} sent. ${quota ? "Today's email limit is reached; press the button again tomorrow for the rest." : `Not sent: ${failed.join(', ')}. See the Email problem list.`}` }
+              : { tone: 'ok', text: `${sent} ${sent === 1 ? 'email' : 'emails'} sent.` };
+          });
+        },
+
+        exportCsv() {
+          return this.run(async () => {
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(await (await this.api('/export')).blob());
+            link.download = 'sls-shop-orders.csv';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+          });
+        },
+
+        saveShop() {
+          return this.run(async () => {
+            this.shop = await (await this.api('/shop', this.shopF)).json();
+            this.shopF = lib.logic.shopForm(this.shop);
+            this.message = { tone: 'ok', text: 'Page saved.' };
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          });
+        },
+
+        edit(p) { this.productF = lib.logic.productForm(p); },
+        async putProduct(form) {
+          const { body, error } = lib.logic.productBody(form);
+          if (error) throw new Error(error);
+          const saved = await (await this.api('/products', body)).json();
+          this.products = [...this.products.filter((p) => p.id !== saved.id), saved]
+            .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
+          return saved;
+        },
+        saveProduct() {
+          return this.run(async () => {
+            const saved = await this.putProduct(this.productF);
+            this.productF = null;
+            this.message = { tone: 'ok', text: `${saved.name} saved.` };
+          });
+        },
+        /** The tick in the list saves at once. A refused save leaves it as it was. */
+        async setOnline(p, box) {
+          await this.run(async () => {
+            const saved = await this.putProduct({ ...lib.logic.productForm(p), is_online: box.checked });
+            this.message = { tone: 'ok', text: `${saved.name} is ${saved.is_online ? 'online' : 'offline'}.` };
+          });
+          box.checked = this.products.find((x) => x.id === p.id).is_online;
+        },
+
+        /** Shrinks a photo in the browser, stores it, and puts its link in the form. */
+        async upload(input, target) {
+          const file = input.files[0];
+          input.value = '';
+          if (!file) return;
+          await this.run(async () => {
+            const { blob, width, height } = await lib.resizeImage(file, { role: 'merch', mimeType: 'image/webp' });
+            const headers = { 'Content-Type': blob.type, ...(IS_LOCAL ? { 'X-Staff-Secret': localStorage.getItem('uj_staff_secret') || '' } : {}) };
+            const res = await fetch(`${WORKER}/v1/staff/images/merch?${new URLSearchParams({ filename: file.name, w: width, h: height })}`, { method: 'POST', headers, body: blob });
+            const data = await res.json().catch(() => null);
+            if (!res.ok || !data?.url) throw new Error(data?.error || `The photo did not upload (${res.status}).`);
+            target.image_url = data.url;
+            this.message = { tone: 'info', text: 'Uploaded. Save to use it.' };
+          });
+        },
+      };
+    }
+  </script>
+</body>
+</html>

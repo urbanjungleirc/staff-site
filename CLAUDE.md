@@ -481,6 +481,11 @@ vouchers/version-display.js - formats that version for the footer, in Perth time
 .github/workflows/pages.yml - publishes the site to Pages; the repo's only build step
 hvt/                    - High-volume Training tool copy
 slideshow/              - Google Drive TV slideshow tool
+sls-shop/               - SLS shop orders (spec in the vouchers hub): orders to
+                          collect, supplier totals, products (online tick, last
+                          day, most to sell, photos). Data from
+                          /v1/staff/merch via the payments proxy; rules in
+                          logic.js (unit tested, sls-shop/package.json).
 sls_tv.html             - Summer Lead Series TV display
 liverumble*.html        - Rumble in the Jungle pages
 livescore_ssp*.html     - Super Social Pumpfest scoring/result pages

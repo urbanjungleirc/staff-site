@@ -23,6 +23,7 @@ const MB = 1024 * 1024;
 export const ROLE_TARGETS = {
   hero:       { width: 1200, height: 900,  minWidth: 1000 },
   background: { width: 1920, height: 1080, minWidth: 1400 },
+  merch:      { width: 1600, height: 1600, minWidth: 800 }, // SLS shop photos (sls-shop/)
 };
 
 export const ABSURD_BYTES = 20 * MB;
